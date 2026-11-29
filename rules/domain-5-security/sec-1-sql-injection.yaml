@@ -1,0 +1,632 @@
+id: sec-1-sql-injection-python
+language: python
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- execute
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: $DB.execute($QUERY)
+      - pattern: $DB.execute($QUERY, $$$REST)
+    - has:
+        all:
+        - pattern: $QUERY
+        - any:
+          - pattern: $LEFT + $RIGHT
+          - pattern: $LEFT % $RIGHT
+          - pattern: $FMT.format($$$FORMAT_ARGS)
+          - has:
+              kind: interpolation
+              stopBy: end
+        stopBy: end
+founderImpact: Attackers could read or alter customer data through a database query.
+causalWhy: Interpolated SQL values can change the query syntax; bindings keep values
+  separate.
+prescribedFix:
+  before: 'import sqlite3, sys
+
+    db = sqlite3.connect(":memory:")
+
+    db.execute("CREATE TABLE users(username TEXT)")
+
+    db.executemany("INSERT INTO users VALUES (?)", [("alice",), ("bob",)])
+
+    user = "'' OR ''1''=''1"
+
+    rows = db.execute(f"SELECT * FROM users WHERE username = ''{user}''").fetchall()
+
+    assert len(rows) == 2, rows
+
+    print("FATAL_SQLI_BYPASS", file=sys.stderr)
+
+    sys.exit(1)
+
+    '
+  after: 'import sqlite3
+
+    db = sqlite3.connect(":memory:")
+
+    db.execute("CREATE TABLE users(username TEXT)")
+
+    db.executemany("INSERT INTO users VALUES (?)", [("alice",), ("bob",)])
+
+    user = "'' OR ''1''=''1"
+
+    assert db.execute("SELECT * FROM users WHERE username = ?", (user,)).fetchall()
+    == []
+
+    assert db.execute("SELECT * FROM users WHERE username = ?", ("alice",)).fetchall()
+    == [("alice",)]
+
+    print("parameterized query rejected injection and found alice")
+
+    '
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate only: bindings, dataflow, reachability, validation, and
+    impact are not established; aliases and unsupported forms may be missed. SQL matching
+    examines the first query argument, not separately bound parameters.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.
+---
+id: sec-1-sql-injection-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- query
+- prepare
+- raw
+- $queryRawUnsafe
+- safeSql
+- sql
+- SqlFragment
+matcher:
+  rule:
+    any:
+    - all:
+      - any:
+        - pattern: $DB.query($QUERY)
+        - pattern: $DB.prepare($QUERY)
+        - pattern: $DB.raw($QUERY)
+        - pattern: $DB.$queryRawUnsafe($QUERY)
+        - pattern: $DB.query($QUERY, $$$REST)
+        - pattern: $DB.prepare($QUERY, $$$REST)
+        - pattern: $DB.raw($QUERY, $$$REST)
+        - pattern: $DB.$queryRawUnsafe($QUERY, $$$REST)
+      - has:
+          all:
+          - pattern: $QUERY
+          - not:
+              any:
+              - kind: arrow_function
+              - kind: function_expression
+              - kind: function_declaration
+          - any:
+            - pattern: $LEFT + $RIGHT
+            - has:
+                kind: template_substitution
+                stopBy: end
+          stopBy: end
+      - not:
+          all:
+          - pattern: $DB.raw($QUERY, $BINDINGS)
+          - has:
+              kind: arguments
+              all:
+              - has:
+                  all:
+                  - pattern: $BINDINGS
+                  - any:
+                    - kind: array
+                    - kind: object
+                  stopBy: neighbor
+              - has:
+                  all:
+                  - pattern: $QUERY
+                  - any:
+                    - kind: template_string
+                      not:
+                        has:
+                          kind: template_substitution
+                          not:
+                            has:
+                              any:
+                              - any:
+                                - any:
+                                  - kind: string
+                                  - kind: template_string
+                                    not:
+                                      has:
+                                        kind: template_substitution
+                                        stopBy: neighbor
+                                - kind: ternary_expression
+                                  all:
+                                  - has:
+                                      any:
+                                      - kind: string
+                                      - kind: template_string
+                                        not:
+                                          has:
+                                            kind: template_substitution
+                                            stopBy: neighbor
+                                      field: consequence
+                                      stopBy: neighbor
+                                  - has:
+                                      any:
+                                      - kind: string
+                                      - kind: template_string
+                                        not:
+                                          has:
+                                            kind: template_substitution
+                                            stopBy: neighbor
+                                      field: alternative
+                                      stopBy: neighbor
+                              - all:
+                                - pattern: $TIME($$$TIME_ARGS)
+                                - inside:
+                                    all:
+                                    - pattern: this.knex.raw($QUERY, $BINDINGS)
+                                    - inside:
+                                        all:
+                                        - kind: method_definition
+                                        - not:
+                                            has:
+                                              any:
+                                              - kind: variable_declarator
+                                                has:
+                                                  pattern: $TIME
+                                                  field: name
+                                                  stopBy: neighbor
+                                              - kind: function_declaration
+                                                has:
+                                                  pattern: $TIME
+                                                  field: name
+                                                  stopBy: neighbor
+                                              - kind: required_parameter
+                                                has:
+                                                  pattern: $TIME
+                                                  field: pattern
+                                                  stopBy: neighbor
+                                              - kind: optional_parameter
+                                                has:
+                                                  pattern: $TIME
+                                                  field: pattern
+                                                  stopBy: neighbor
+                                              stopBy: end
+                                        - inside:
+                                            kind: program
+                                            has:
+                                              any:
+                                              - pattern: 'const $TIME = ($TYPE?: string)
+                                                  => { if ($TYPE === ''timestamp'')
+                                                  { return ''''; } return `, ''localtime''`;
+                                                  };'
+                                              - pattern: 'const $TIME = ($TYPE?: string)
+                                                  => { if ($TYPE === ''timestamp'')
+                                                  { return ` AT TIME ZONE ''UTC''`;
+                                                  } return ''''; };'
+                                              stopBy: neighbor
+                                            stopBy: end
+                                        stopBy: &id001
+                                          any:
+                                          - kind: function_declaration
+                                          - kind: function_expression
+                                          - kind: arrow_function
+                                          - kind: method_definition
+                                          - kind: generator_function
+                                          - kind: generator_function_declaration
+                                    stopBy: end
+                              - all:
+                                - kind: identifier
+                                - pattern: $PLACEHOLDERS
+                                - inside:
+                                    kind: statement_block
+                                    has:
+                                      all:
+                                      - pattern: const $PLACEHOLDERS = $COLS.map(()
+                                          => '??').join(', ');
+                                      - follows:
+                                          pattern: const $COLS = toArray($INPUT);
+                                          stopBy: end
+                                      - inside:
+                                          kind: program
+                                          has:
+                                            kind: import_statement
+                                            all:
+                                            - has:
+                                                regex: ^['"]@directus/utils['"]$
+                                                field: source
+                                                stopBy: neighbor
+                                            - has:
+                                                kind: import_specifier
+                                                all:
+                                                - has:
+                                                    pattern: toArray
+                                                    field: name
+                                                    stopBy: neighbor
+                                                - not:
+                                                    has:
+                                                      kind: identifier
+                                                      field: alias
+                                                      stopBy: neighbor
+                                                stopBy: end
+                                            stopBy: neighbor
+                                          stopBy: end
+                                      stopBy: neighbor
+                                    stopBy:
+                                      any:
+                                      - kind: statement_block
+                                      - *id001
+                              stopBy: neighbor
+                          stopBy: neighbor
+                    - kind: binary_expression
+                      all:
+                      - pattern: $SAFE_LEFT + $SAFE_RIGHT
+                      - has:
+                          any:
+                          - kind: string
+                          - kind: template_string
+                            not:
+                              has:
+                                kind: template_substitution
+                                stopBy: neighbor
+                          field: left
+                          stopBy: neighbor
+                      - has:
+                          any:
+                          - kind: string
+                          - kind: template_string
+                            not:
+                              has:
+                                kind: template_substitution
+                                stopBy: neighbor
+                          field: right
+                          stopBy: neighbor
+                  stopBy: neighbor
+              field: arguments
+              stopBy: neighbor
+      - not:
+          all:
+          - any:
+            - pattern: $KNEX.raw(`JSON_VALUE(??.??, '${$PATH}' RETURNING NUMBER)`,
+                [$$$BINDINGS])
+            - pattern: $KNEX.raw(`JSON_VALUE(??.??, '${$PATH}')`, [$$$BINDINGS])
+            - pattern: $KNEX.raw(`JSON_QUERY(??.??, '${$PATH}')`, [$$$BINDINGS])
+            - pattern: $KNEX.raw(`COALESCE(JSON_VALUE(??.??, '${$PATH}'), JSON_QUERY(??.??,
+                '${$PATH}'))`, [$$$BINDINGS])
+          - has:
+              all:
+              - pattern: $PATH
+              - kind: identifier
+              stopBy: end
+          - inside:
+              kind: return_statement
+              follows:
+                pattern: if (!/^[A-Za-z0-9_.\[\]]+$/.test($PATH)) { throw new $ERR($$$ERROR_ARGS);
+                  }
+                stopBy: neighbor
+              stopBy: neighbor
+      - not:
+          any:
+          - all:
+            - pattern: $KNEX.raw($RESULT + ' AS ??', [$ALIAS])
+            - has:
+                field: arguments
+                has:
+                  kind: array
+                  has:
+                    all:
+                    - pattern: $ALIAS
+                    - any:
+                      - kind: string
+                      - kind: template_string
+                    stopBy: neighbor
+                  stopBy: neighbor
+                stopBy: neighbor
+            - inside:
+                kind: return_statement
+                follows:
+                  all:
+                  - pattern: const $RESULT = $LITERAL;
+                  - has:
+                      all:
+                      - pattern: $LITERAL
+                      - kind: string
+                      stopBy: end
+                  stopBy: neighbor
+                stopBy: neighbor
+          - all:
+            - pattern: $KNEX.raw(`(${$SQL})`, $BINDINGS)
+            - inside:
+                kind: return_statement
+                follows:
+                  any:
+                  - all:
+                    - pattern: 'const { sql: $SQL, bindings: $BINDINGS } = $KNEX.select($COLUMN).from($TABLE).where($FIELD,
+                        $VALUE).toSQL();'
+                    - has:
+                        all:
+                        - pattern: $COLUMN
+                        - kind: string
+                        stopBy: end
+                    - has:
+                        all:
+                        - pattern: $TABLE
+                        - kind: string
+                        stopBy: end
+                    - has:
+                        all:
+                        - pattern: $FIELD
+                        - kind: string
+                        stopBy: end
+                    - has:
+                        all:
+                        - pattern: $VALUE
+                        - kind: string
+                        stopBy: end
+                  - all:
+                    - pattern: const { $SQL, $BINDINGS } = $KNEX.select($COLUMN).from($TABLE).where($FIELD,
+                        $VALUE).toSQL();
+                    - has:
+                        all:
+                        - pattern: $COLUMN
+                        - kind: string
+                        stopBy: end
+                    - has:
+                        all:
+                        - pattern: $TABLE
+                        - kind: string
+                        stopBy: end
+                    - has:
+                        all:
+                        - pattern: $FIELD
+                        - kind: string
+                        stopBy: end
+                    - has:
+                        all:
+                        - pattern: $VALUE
+                        - kind: string
+                        stopBy: end
+                  stopBy: neighbor
+                stopBy: neighbor
+    - all:
+      - kind: as_expression
+      - has:
+          kind: type_identifier
+          regex: (?i)^(SafeSqlFragment|SqlFragment|SqlOperator|SqlIdentifier|SqlRaw)$
+          stopBy: neighbor
+      - has:
+          any:
+          - kind: member_expression
+          - kind: subscript_expression
+            has:
+              kind: string
+              field: index
+              stopBy: neighbor
+          stopBy: neighbor
+      - not:
+          has:
+            any:
+            - kind: call_expression
+            - kind: new_expression
+            - kind: object
+            - kind: array
+            stopBy: end
+      - inside:
+          kind: template_substitution
+          stopBy: neighbor
+          inside:
+            kind: template_string
+            stopBy: neighbor
+            inside:
+              kind: call_expression
+              has:
+                field: function
+                kind: identifier
+                regex: (?i)^(safeSql|sql|rawSql)$
+                stopBy: neighbor
+              stopBy: neighbor
+    - all:
+      - kind: identifier
+      - pattern: $SQL_ALIAS
+      - inside:
+          kind: template_substitution
+          stopBy: neighbor
+          inside:
+            kind: template_string
+            stopBy: neighbor
+            inside:
+              kind: call_expression
+              has:
+                field: function
+                kind: identifier
+                regex: (?i)^(safeSql|sql|rawSql)$
+                stopBy: neighbor
+              stopBy: neighbor
+      - inside:
+          any:
+          - kind: return_statement
+          - kind: expression_statement
+          - kind: lexical_declaration
+          follows:
+            all: &id002
+            - kind: lexical_declaration
+            - regex: ^const\b
+            - has:
+                all:
+                - kind: variable_declarator
+                - pattern:
+                    context: const $SQL_ALIAS = $RAW;
+                    selector: variable_declarator
+                - has:
+                    all:
+                    - kind: as_expression
+                    - has:
+                        kind: type_identifier
+                        regex: (?i)^(SafeSqlFragment|SqlFragment|SqlOperator|SqlIdentifier|SqlRaw)$
+                        stopBy: neighbor
+                    - has:
+                        any:
+                        - kind: member_expression
+                        - kind: subscript_expression
+                          has:
+                            kind: string
+                            field: index
+                            stopBy: neighbor
+                        stopBy: neighbor
+                    - not:
+                        has:
+                          any:
+                          - kind: call_expression
+                          - kind: new_expression
+                          - kind: object
+                          - kind: array
+                          stopBy: end
+                    field: value
+                    stopBy: neighbor
+                stopBy: neighbor
+            stopBy: end
+          inside:
+            kind: statement_block
+            has:
+              all: *id002
+              stopBy: neighbor
+            stopBy:
+              kind: statement_block
+          stopBy:
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function
+            - kind: generator_function_declaration
+            - kind: class
+            - kind: class_declaration
+founderImpact: Attackers could read or alter customer data through a database query.
+causalWhy: Interpolated SQL values can change the query syntax; bindings keep values
+  separate.
+prescribedFix:
+  before: 'import { DatabaseSync } from "node:sqlite";
+
+    const db = new DatabaseSync(":memory:");
+
+    db.exec("CREATE TABLE users(username TEXT); INSERT INTO users VALUES (''alice''),
+    (''bob'')");
+
+    const user: string = "'' OR ''1''=''1";
+
+    const rows = db.prepare(`SELECT * FROM users WHERE username = ''${user}''`).all();
+
+    if (rows.length !== 2) throw new Error(`unexpected row count ${rows.length}`);
+
+    console.error("FATAL_SQLI_BYPASS");
+
+    process.exitCode = 1;
+
+    '
+  after: 'import { DatabaseSync } from "node:sqlite";
+
+    const db = new DatabaseSync(":memory:");
+
+    db.exec("CREATE TABLE users(username TEXT); INSERT INTO users VALUES (''alice''),
+    (''bob'')");
+
+    const query = db.prepare("SELECT * FROM users WHERE username = ?");
+
+    const maliciousUser: string = "'' OR ''1''=''1";
+
+    if (query.all(maliciousUser).length !== 0 || query.all("alice").length !== 1)
+    throw new Error("parameterization failed");
+
+    console.log("parameterized query rejected injection and found alice");
+
+    '
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate only: direct properties/string-key brackets with SQL-brand casts and one-hop
+    const aliases in the same statement block, declared before use, inside supported
+    SQL tags. No taint/reachability or upstream validation proof. Calls, literals
+    and binding wrappers are excluded. Alias chains, closures, custom tags/brands
+    numeric/computed indexes and cross-block dataflow are not covered.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.
+---
+id: sec-1-sql-injection-ruby
+language: ruby
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- where
+- find_by_sql
+- execute
+- select_all
+matcher:
+  rule:
+    all:
+    - kind: call
+    - any:
+      - pattern: $DB.where($QUERY)
+      - pattern: $DB.find_by_sql($QUERY)
+      - pattern: $DB.execute($QUERY)
+      - pattern: $DB.select_all($QUERY)
+      - pattern: where($QUERY)
+      - pattern: find_by_sql($QUERY)
+      - pattern: execute($QUERY)
+      - pattern: select_all($QUERY)
+      - pattern: $DB.where($QUERY, $$$REST)
+      - pattern: $DB.find_by_sql($QUERY, $$$REST)
+      - pattern: $DB.execute($QUERY, $$$REST)
+      - pattern: $DB.select_all($QUERY, $$$REST)
+      - pattern: where($QUERY, $$$REST)
+      - pattern: find_by_sql($QUERY, $$$REST)
+      - pattern: execute($QUERY, $$$REST)
+      - pattern: select_all($QUERY, $$$REST)
+    - has:
+        all:
+        - pattern: $QUERY
+        - any:
+          - pattern: $LEFT + $RIGHT
+          - has:
+              kind: interpolation
+              stopBy: end
+        stopBy: end
+founderImpact: Attackers could read or alter customer data through a database query.
+causalWhy: Interpolated SQL values can change the query syntax; bindings keep values
+  separate.
+prescribedFix:
+  before: "# ActiveRecord-shaped simulator; query execution uses Python's real SQLite\
+    \ driver.\nrequire \"open3\"\nclass User\n  PYTHON = 'E:/Website/Python/python.exe'\n\
+    \  DATABASE = <<~PY\n    import sqlite3,sys\n    db=sqlite3.connect(\":memory:\"\
+    )\n    db.execute(\"CREATE TABLE users(username TEXT)\")\n    db.executemany(\"\
+    INSERT INTO users VALUES (?)\", [(\"alice\",),(\"bob\",)])\n    print(len(db.execute(\"\
+    SELECT * FROM users WHERE \" + sys.argv[1]).fetchall()))\n  PY\n  def self.where(clause)\n\
+    \    output, status = Open3.capture2(PYTHON, \"-c\", DATABASE, clause)\n    raise\
+    \ \"SQLite execution failed\" unless status.success?\n    output.to_i\n  end\n\
+    end\nparams = { user: \"' OR '1'='1\" }\nraise \"injection failed\" unless User.where(\"\
+    username = '#{params[:user]}'\") == 2\nwarn \"FATAL_SQLI_BYPASS\"\nexit 1\n"
+  after: "# ActiveRecord-shaped simulator; Python's SQLite driver executes actual\
+    \ bound SQL.\nrequire \"open3\"\nclass User\n  PYTHON = 'E:/Website/Python/python.exe'\n\
+    \  DATABASE = <<~PY\n    import sqlite3,sys\n    db=sqlite3.connect(\":memory:\"\
+    )\n    db.execute(\"CREATE TABLE users(username TEXT)\")\n    db.executemany(\"\
+    INSERT INTO users VALUES (?)\", [(\"alice\",),(\"bob\",)])\n    print(len(db.execute(\"\
+    SELECT * FROM users WHERE \" + sys.argv[1], (sys.argv[2],)).fetchall()))\n  PY\n\
+    \  def self.where(clause, value)\n    output, status = Open3.capture2(PYTHON,\
+    \ \"-c\", DATABASE, clause, value)\n    raise \"SQLite execution failed\" unless\
+    \ status.success?\n    output.to_i\n  end\nend\nparams = { user: \"' OR '1'='1\"\
+    \ }\nraise \"unsafe result\" unless User.where(\"username = ?\", params[:user])\
+    \ == 0\nraise \"lookup failed\" unless User.where(\"username = ?\", \"alice\"\
+    ) == 1\nputs \"SQLite binding rejected injection and found alice\"\n"
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate only: bindings, dataflow, reachability, validation, and
+    impact are not established; aliases and unsupported forms may be missed. SQL matching
+    examines the first query argument, not separately bound parameters.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.

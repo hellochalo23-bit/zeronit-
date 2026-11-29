@@ -1,0 +1,148 @@
+id: logic-3-python
+language: python
+category: DATA_CORRUPTION
+severity: HIGH
+markerToken: float
+markerTokens:
+- float
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: $VALUE == float("nan")
+        strictness: cst
+    - pattern:
+        context: float("nan") == $VALUE
+        strictness: cst
+    - pattern:
+        context: $VALUE == float('nan')
+        strictness: cst
+    - pattern:
+        context: float('nan') == $VALUE
+        strictness: cst
+founderImpact: Invalid numeric values can bypass a validation branch and corrupt results.
+causalWhy: IEEE NaN equality is false even against itself; an equality-based invalid-number
+  check cannot detect it.
+prescribedFix:
+  before: "import math\ndef invalid(value):\n    return value == float(\"nan\")\n\
+    raise SystemExit(1 if not invalid(float(\"nan\")) else 0)\n"
+  after: "import math\ndef invalid(value):\n    return math.isnan(value)\nraise SystemExit(1\
+    \ if not invalid(float(\"nan\")) else 0)\n"
+test_broken: "import math\ndef invalid(value):\n    return value == float(\"nan\"\
+  )\nraise SystemExit(1 if not invalid(float(\"nan\")) else 0)\n"
+test_clean: "import math\ndef invalid(value):\n    return math.isnan(value)\nraise\
+  \ SystemExit(1 if not invalid(float(\"nan\")) else 0)\n"
+guardrails:
+  scope: Direct equality with NaN/float("nan") only. No missing-radix, financial intent,
+    rounding or broad precision heuristic. Global/builtin spellings are assumed unshadowed;
+    aliases and overloaded Python equality are outside the proof.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5
+---
+id: logic-3-typescript
+language: typescript
+category: DATA_CORRUPTION
+severity: HIGH
+markerToken: NaN
+markerTokens:
+- NaN
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: $VALUE === NaN
+        strictness: cst
+    - pattern:
+        context: NaN === $VALUE
+        strictness: cst
+    - pattern:
+        context: $VALUE == NaN
+        strictness: cst
+    - pattern:
+        context: NaN == $VALUE
+        strictness: cst
+founderImpact: Invalid numeric values can bypass a validation branch and corrupt results.
+causalWhy: IEEE NaN equality is false even against itself; an equality-based invalid-number
+  check cannot detect it.
+prescribedFix:
+  before: 'function invalid(value){return value === NaN;} if(!invalid(NaN))process.exit(1);
+
+    '
+  after: 'function invalid(value){return Number.isNaN(value);} if(!invalid(NaN))process.exit(1);
+
+    '
+test_broken: 'function invalid(value){return value === NaN;} if(!invalid(NaN))process.exit(1);
+
+  '
+test_clean: 'function invalid(value){return Number.isNaN(value);} if(!invalid(NaN))process.exit(1);
+
+  '
+guardrails:
+  scope: Direct equality with NaN/float("nan") only. No missing-radix, financial intent,
+    rounding or broad precision heuristic. Global/builtin spellings are assumed unshadowed;
+    aliases and overloaded Python equality are outside the proof.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5
+---
+id: logic-3-javascript
+language: javascript
+category: DATA_CORRUPTION
+severity: HIGH
+markerToken: NaN
+markerTokens:
+- NaN
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: $VALUE === NaN
+        strictness: cst
+    - pattern:
+        context: NaN === $VALUE
+        strictness: cst
+    - pattern:
+        context: $VALUE == NaN
+        strictness: cst
+    - pattern:
+        context: NaN == $VALUE
+        strictness: cst
+founderImpact: Invalid numeric values can bypass a validation branch and corrupt results.
+causalWhy: IEEE NaN equality is false even against itself; an equality-based invalid-number
+  check cannot detect it.
+prescribedFix:
+  before: 'function invalid(value){return value === NaN;} if(!invalid(NaN))process.exit(1);
+
+    '
+  after: 'function invalid(value){return Number.isNaN(value);} if(!invalid(NaN))process.exit(1);
+
+    '
+test_broken: 'function invalid(value){return value === NaN;} if(!invalid(NaN))process.exit(1);
+
+  '
+test_clean: 'function invalid(value){return Number.isNaN(value);} if(!invalid(NaN))process.exit(1);
+
+  '
+guardrails:
+  scope: Direct equality with NaN/float("nan") only. No missing-radix, financial intent,
+    rounding or broad precision heuristic. Global/builtin spellings are assumed unshadowed;
+    aliases and overloaded Python equality are outside the proof.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5

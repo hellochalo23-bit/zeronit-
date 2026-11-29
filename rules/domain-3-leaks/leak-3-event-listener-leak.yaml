@@ -1,0 +1,1252 @@
+id: leak-3-event-listener-leak-typescript
+language: typescript
+category: MEMORY_LEAK
+severity: HIGH
+markerTokens:
+- .on
+- addListener
+- setInterval
+- addEventListener
+matcher:
+  rule:
+    any:
+    - all:
+      - any:
+        - pattern: $EMITTER.on($EVENT, $HANDLER)
+        - pattern: $EMITTER.addListener($EVENT, $HANDLER)
+        - pattern: $EMITTER.addEventListener($EVENT, $HANDLER)
+        - pattern: $EMITTER.on($EVENT, $HANDLER, $$$OPTIONS)
+        - pattern: $EMITTER.addListener($EVENT, $HANDLER, $$$OPTIONS)
+        - pattern: $EMITTER.addEventListener($EVENT, $HANDLER, $$$OPTIONS)
+      - inside:
+          all:
+          - any:
+            - pattern: '($REQ: $REQTYPE, $RES: $RESTYPE) => { $$$BODY }'
+            - pattern: 'function($REQ: $REQTYPE, $RES: $RESTYPE) { $$$BODY }'
+            - pattern: 'function $NAME($REQ: $REQTYPE, $RES: $RESTYPE) { $$$BODY }'
+            - pattern: '($REQ: $REQTYPE, $RES: $RESTYPE): $RET => { $$$BODY }'
+            - pattern: '($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) => { $$$BODY }'
+            - pattern: 'function($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) { $$$BODY }'
+            - pattern: 'function $NAME($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) { $$$BODY }'
+            - pattern: '($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE): $RET => { $$$BODY }'
+            - pattern: ($REQ, $RES) => { $$$BODY }
+            - pattern: function($REQ, $RES) { $$$BODY }
+            - pattern: function $NAME($REQ, $RES) { $$$BODY }
+            - pattern: ($REQ, $RES, $NEXT) => { $$$BODY }
+            - pattern: function($REQ, $RES, $NEXT) { $$$BODY }
+            - pattern: function $NAME($REQ, $RES, $NEXT) { $$$BODY }
+            - pattern: 'async ($REQ: $REQTYPE, $RES: $RESTYPE) => { $$$BODY }'
+            - pattern: 'async function($REQ: $REQTYPE, $RES: $RESTYPE) { $$$BODY }'
+            - pattern: 'async function $NAME($REQ: $REQTYPE, $RES: $RESTYPE) { $$$BODY }'
+            - pattern: 'async ($REQ: $REQTYPE, $RES: $RESTYPE): $RET => { $$$BODY }'
+            - pattern: 'async ($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) => { $$$BODY }'
+            - pattern: 'async function($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) { $$$BODY }'
+            - pattern: 'async function $NAME($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) { $$$BODY }'
+            - pattern: 'async ($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE): $RET => { $$$BODY }'
+            - pattern: async ($REQ, $RES) => { $$$BODY }
+            - pattern: async function($REQ, $RES) { $$$BODY }
+            - pattern: async function $NAME($REQ, $RES) { $$$BODY }
+            - pattern: async ($REQ, $RES, $NEXT) => { $$$BODY }
+            - pattern: async function($REQ, $RES, $NEXT) { $$$BODY }
+            - pattern: async function $NAME($REQ, $RES, $NEXT) { $$$BODY }
+          - any:
+            - inside:
+                kind: arguments
+                inside:
+                  any:
+                  - pattern: $APP.get($$$ROUTE_ARGS)
+                  - pattern: $APP.post($$$ROUTE_ARGS)
+                  - pattern: $APP.put($$$ROUTE_ARGS)
+                  - pattern: $APP.patch($$$ROUTE_ARGS)
+                  - pattern: $APP.delete($$$ROUTE_ARGS)
+                  - pattern: $APP.use($$$ROUTE_ARGS)
+                  - pattern: $APP.all($$$ROUTE_ARGS)
+                  - pattern: $APP.head($$$ROUTE_ARGS)
+                  - pattern: $APP.options($$$ROUTE_ARGS)
+                  - pattern: http.createServer($$$ROUTE_ARGS)
+                  - pattern: https.createServer($$$ROUTE_ARGS)
+                  - pattern: createServer($$$ROUTE_ARGS)
+                  stopBy: neighbor
+                stopBy: neighbor
+            - any:
+              - pattern: (req, res) => { $$$BODY }
+              - pattern: function(req, res) { $$$BODY }
+              - pattern: function $NAME(req, res) { $$$BODY }
+              - pattern: async (req, res) => { $$$BODY }
+              - pattern: async function(req, res) { $$$BODY }
+              - pattern: async function $NAME(req, res) { $$$BODY }
+          stopBy:
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+      - not:
+          all:
+          - any:
+            - pattern: $EMITTER.on('error', $HANDLER)
+            - pattern: $EMITTER.on("error", $HANDLER)
+            - pattern: $EMITTER.addListener('error', $HANDLER)
+            - pattern: $EMITTER.addListener("error", $HANDLER)
+          - has:
+              kind: arguments
+              has:
+                all:
+                - pattern: $HANDLER
+                - any:
+                  - pattern: () => $EMITTER.destroy($$$DESTROY_ARGS)
+                  - pattern: ($$$ERROR_PARAMS) => $EMITTER.destroy($$$DESTROY_ARGS)
+                  - all:
+                    - any:
+                      - kind: arrow_function
+                      - kind: function_expression
+                    - has:
+                        any:
+                        - pattern:
+                            selector: statement_block
+                            context: (error) => { $EMITTER.destroy($$$DESTROY_ARGS); $$$AFTER }
+                        - pattern:
+                            selector: statement_block
+                            context: (error) => { $LOGGER.error($$$LOG_ARGS); $EMITTER.destroy($$$DESTROY_ARGS); $$$AFTER
+                              }
+                        field: body
+                        stopBy: neighbor
+                stopBy: neighbor
+              field: arguments
+              stopBy: neighbor
+          - inside:
+              all:
+              - any:
+                - kind: arrow_function
+                - kind: function_declaration
+                - kind: function_expression
+              - has:
+                  kind: statement_block
+                  has:
+                    any:
+                    - pattern: const $EMITTER = createReadStream($$$OPEN_ARGS);
+                    - pattern: const $EMITTER = $FS.createReadStream($$$OPEN_ARGS);
+                    - all:
+                      - pattern: const $EMITTER = await $OPEN($$$OPEN_ARGS);
+                      - precedes:
+                          any:
+                          - pattern: destroyOnDisconnect($RES, () => $EMITTER.destroy());
+                          - pattern: if (destroyOnDisconnect($RES, () => $EMITTER.destroy())) { $$$DISCONNECT_BODY }
+                          stopBy: end
+                    stopBy: neighbor
+                  field: body
+                  stopBy: neighbor
+              stopBy:
+                any:
+                - kind: function_declaration
+                - kind: function_expression
+                - kind: arrow_function
+                - kind: method_definition
+                - kind: generator_function
+                - kind: generator_function_declaration
+      - not:
+          any:
+          - pattern: $REQ.on($$$RECEIVER_ARGS)
+          - pattern: $REQ.addListener($$$RECEIVER_ARGS)
+          - pattern: $REQ.addEventListener($$$RECEIVER_ARGS)
+          - pattern: $RES.on($$$RECEIVER_ARGS)
+          - pattern: $RES.addListener($$$RECEIVER_ARGS)
+          - pattern: $RES.addEventListener($$$RECEIVER_ARGS)
+      - not:
+          any:
+          - pattern: '$EMITTER.addEventListener($EVENT, $HANDLER, { signal: $SIGNAL })'
+          - pattern: '$EMITTER.addEventListener($EVENT, $HANDLER, { once: true })'
+      - not:
+          inside:
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+            has:
+              field: body
+              kind: statement_block
+              has:
+                any:
+                - kind: expression_statement
+                  has:
+                    any:
+                    - pattern: $RES.once("close", () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.once("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.once("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.once('close', () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.once('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.once('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.on("close", () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.on("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.on("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.on('close', () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.on('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.on('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.once("close", () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.once("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.once("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.once('close', () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.once('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.once('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.on("close", () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.on("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.on("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.on('close', () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.on('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.on('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.once("close", () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.once("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.once("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.once('close', () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.once('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.once('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.on("close", () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.on("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.on("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.on('close', () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.on('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.on('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.once("close", () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.once("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.once("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.once('close', () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.once('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.once('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.on("close", () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.on("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.on("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.on('close', () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.on('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.on('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.once("close", () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.once("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.once("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.once('close', () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.once('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.once('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.on("close", () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.on("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.on("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $RES.on('close', () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $RES.on('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $RES.on('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.once("close", () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.once("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.once("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.once('close', () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.once('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.once('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.on("close", () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.on("close", () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.on("close", function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: $REQ.on('close', () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        $REQ.on('close', () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        $REQ.on('close', function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: addAbortListener($ABORT_SIGNAL, () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: events.addAbortListener($ABORT_SIGNAL, () => $EMITTER.off($EVENT, $HANDLER))
+                    - pattern: |-
+                        events.addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        events.addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                        $EMITTER.off($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: addAbortListener($ABORT_SIGNAL, () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: events.addAbortListener($ABORT_SIGNAL, () => $EMITTER.removeListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        events.addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        events.addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: addAbortListener($ABORT_SIGNAL, () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                    - pattern: |-
+                        addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: events.addAbortListener($ABORT_SIGNAL, () => $EMITTER.removeEventListener($EVENT,
+                        $HANDLER))
+                    - pattern: |-
+                        events.addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    - pattern: |-
+                        events.addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                        $EMITTER.removeEventListener($EVENT, $HANDLER);
+                        $$$CLEAN_AFTER })
+                    stopBy: neighbor
+                - any:
+                  - kind: lexical_declaration
+                  - kind: variable_declaration
+                  has:
+                    kind: variable_declarator
+                    has:
+                      field: value
+                      any:
+                      - pattern: $RES.once("close", () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.once("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.once("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.once('close', () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.once('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.once('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.on("close", () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.on("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.on("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.on('close', () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.on('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.on('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.once("close", () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.once("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.once("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.once('close', () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.once('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.once('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.on("close", () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.on("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.on("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.on('close', () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.on('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.on('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.once("close", () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.once("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.once("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.once('close', () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.once('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.once('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.on("close", () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.on("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.on("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.on('close', () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.on('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.on('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.once("close", () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.once("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.once("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.once('close', () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.once('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.once('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.on("close", () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.on("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.on("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.on('close', () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.on('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.on('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.once("close", () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.once("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.once("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.once('close', () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.once('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.once('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.on("close", () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.on("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.on("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $RES.on('close', () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $RES.on('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $RES.on('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.once("close", () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.once("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.once("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.once('close', () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.once('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.once('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.on("close", () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.on("close", () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.on("close", function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: $REQ.on('close', () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          $REQ.on('close', () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          $REQ.on('close', function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: addAbortListener($ABORT_SIGNAL, () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: events.addAbortListener($ABORT_SIGNAL, () => $EMITTER.off($EVENT, $HANDLER))
+                      - pattern: |-
+                          events.addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          events.addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                          $EMITTER.off($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: addAbortListener($ABORT_SIGNAL, () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: events.addAbortListener($ABORT_SIGNAL, () => $EMITTER.removeListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          events.addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          events.addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: addAbortListener($ABORT_SIGNAL, () => $EMITTER.removeEventListener($EVENT, $HANDLER))
+                      - pattern: |-
+                          addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: events.addAbortListener($ABORT_SIGNAL, () => $EMITTER.removeEventListener($EVENT,
+                          $HANDLER))
+                      - pattern: |-
+                          events.addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      - pattern: |-
+                          events.addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                          $EMITTER.removeEventListener($EVENT, $HANDLER);
+                          $$$CLEAN_AFTER })
+                      stopBy: neighbor
+                    stopBy: neighbor
+                stopBy: neighbor
+            stopBy: &id001
+              any:
+              - kind: function_declaration
+              - kind: function_expression
+              - kind: arrow_function
+              - kind: method_definition
+              - kind: generator_function_declaration
+              - kind: generator_function
+    - all:
+      - pattern: setInterval($$$ARGS)
+      - inside:
+          all:
+          - any:
+            - pattern: '($REQ: $REQTYPE, $RES: $RESTYPE) => { $$$BODY }'
+            - pattern: 'function($REQ: $REQTYPE, $RES: $RESTYPE) { $$$BODY }'
+            - pattern: 'function $NAME($REQ: $REQTYPE, $RES: $RESTYPE) { $$$BODY }'
+            - pattern: '($REQ: $REQTYPE, $RES: $RESTYPE): $RET => { $$$BODY }'
+            - pattern: '($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) => { $$$BODY }'
+            - pattern: 'function($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) { $$$BODY }'
+            - pattern: 'function $NAME($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) { $$$BODY }'
+            - pattern: '($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE): $RET => { $$$BODY }'
+            - pattern: ($REQ, $RES) => { $$$BODY }
+            - pattern: function($REQ, $RES) { $$$BODY }
+            - pattern: function $NAME($REQ, $RES) { $$$BODY }
+            - pattern: ($REQ, $RES, $NEXT) => { $$$BODY }
+            - pattern: function($REQ, $RES, $NEXT) { $$$BODY }
+            - pattern: function $NAME($REQ, $RES, $NEXT) { $$$BODY }
+            - pattern: 'async ($REQ: $REQTYPE, $RES: $RESTYPE) => { $$$BODY }'
+            - pattern: 'async function($REQ: $REQTYPE, $RES: $RESTYPE) { $$$BODY }'
+            - pattern: 'async function $NAME($REQ: $REQTYPE, $RES: $RESTYPE) { $$$BODY }'
+            - pattern: 'async ($REQ: $REQTYPE, $RES: $RESTYPE): $RET => { $$$BODY }'
+            - pattern: 'async ($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) => { $$$BODY }'
+            - pattern: 'async function($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) { $$$BODY }'
+            - pattern: 'async function $NAME($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE) { $$$BODY }'
+            - pattern: 'async ($REQ: $REQTYPE, $RES: $RESTYPE, $NEXT: $NEXTTYPE): $RET => { $$$BODY }'
+            - pattern: async ($REQ, $RES) => { $$$BODY }
+            - pattern: async function($REQ, $RES) { $$$BODY }
+            - pattern: async function $NAME($REQ, $RES) { $$$BODY }
+            - pattern: async ($REQ, $RES, $NEXT) => { $$$BODY }
+            - pattern: async function($REQ, $RES, $NEXT) { $$$BODY }
+            - pattern: async function $NAME($REQ, $RES, $NEXT) { $$$BODY }
+          - any:
+            - inside:
+                kind: arguments
+                inside:
+                  any:
+                  - pattern: $APP.get($$$ROUTE_ARGS)
+                  - pattern: $APP.post($$$ROUTE_ARGS)
+                  - pattern: $APP.put($$$ROUTE_ARGS)
+                  - pattern: $APP.patch($$$ROUTE_ARGS)
+                  - pattern: $APP.delete($$$ROUTE_ARGS)
+                  - pattern: $APP.use($$$ROUTE_ARGS)
+                  - pattern: $APP.all($$$ROUTE_ARGS)
+                  - pattern: $APP.head($$$ROUTE_ARGS)
+                  - pattern: $APP.options($$$ROUTE_ARGS)
+                  - pattern: http.createServer($$$ROUTE_ARGS)
+                  - pattern: https.createServer($$$ROUTE_ARGS)
+                  - pattern: createServer($$$ROUTE_ARGS)
+                  stopBy: neighbor
+                stopBy: neighbor
+            - any:
+              - pattern: (req, res) => { $$$BODY }
+              - pattern: function(req, res) { $$$BODY }
+              - pattern: function $NAME(req, res) { $$$BODY }
+              - pattern: async (req, res) => { $$$BODY }
+              - pattern: async function(req, res) { $$$BODY }
+              - pattern: async function $NAME(req, res) { $$$BODY }
+          stopBy:
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+      - any:
+        - all:
+          - inside:
+              any:
+              - pattern: const $TIMER = setInterval($$$ARGS);
+              - pattern: let $TIMER = setInterval($$$ARGS);
+              - pattern: var $TIMER = setInterval($$$ARGS);
+              - pattern: 'const $TIMER: $TYPE = setInterval($$$ARGS);'
+              - pattern: 'let $TIMER: $TYPE = setInterval($$$ARGS);'
+              - pattern: 'var $TIMER: $TYPE = setInterval($$$ARGS);'
+              stopBy: end
+          - not:
+              inside:
+                any:
+                - kind: function_declaration
+                - kind: function_expression
+                - kind: arrow_function
+                - kind: method_definition
+                - kind: generator_function_declaration
+                - kind: generator_function
+                has:
+                  field: body
+                  kind: statement_block
+                  has:
+                    any:
+                    - kind: expression_statement
+                      has:
+                        any:
+                        - pattern: $RES.once("close", () => clearInterval($TIMER))
+                        - pattern: |-
+                            $RES.once("close", () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            $RES.once("close", function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: $RES.once('close', () => clearInterval($TIMER))
+                        - pattern: |-
+                            $RES.once('close', () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            $RES.once('close', function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: $RES.on("close", () => clearInterval($TIMER))
+                        - pattern: |-
+                            $RES.on("close", () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            $RES.on("close", function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: $RES.on('close', () => clearInterval($TIMER))
+                        - pattern: |-
+                            $RES.on('close', () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            $RES.on('close', function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: $REQ.once("close", () => clearInterval($TIMER))
+                        - pattern: |-
+                            $REQ.once("close", () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            $REQ.once("close", function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: $REQ.once('close', () => clearInterval($TIMER))
+                        - pattern: |-
+                            $REQ.once('close', () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            $REQ.once('close', function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: $REQ.on("close", () => clearInterval($TIMER))
+                        - pattern: |-
+                            $REQ.on("close", () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            $REQ.on("close", function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: $REQ.on('close', () => clearInterval($TIMER))
+                        - pattern: |-
+                            $REQ.on('close', () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            $REQ.on('close', function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: addAbortListener($ABORT_SIGNAL, () => clearInterval($TIMER))
+                        - pattern: |-
+                            addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: events.addAbortListener($ABORT_SIGNAL, () => clearInterval($TIMER))
+                        - pattern: |-
+                            events.addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        - pattern: |-
+                            events.addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                            clearInterval($TIMER);
+                            $$$CLEAN_AFTER })
+                        stopBy: neighbor
+                    - any:
+                      - kind: lexical_declaration
+                      - kind: variable_declaration
+                      has:
+                        kind: variable_declarator
+                        has:
+                          field: value
+                          any:
+                          - pattern: $RES.once("close", () => clearInterval($TIMER))
+                          - pattern: |-
+                              $RES.once("close", () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              $RES.once("close", function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: $RES.once('close', () => clearInterval($TIMER))
+                          - pattern: |-
+                              $RES.once('close', () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              $RES.once('close', function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: $RES.on("close", () => clearInterval($TIMER))
+                          - pattern: |-
+                              $RES.on("close", () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              $RES.on("close", function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: $RES.on('close', () => clearInterval($TIMER))
+                          - pattern: |-
+                              $RES.on('close', () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              $RES.on('close', function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: $REQ.once("close", () => clearInterval($TIMER))
+                          - pattern: |-
+                              $REQ.once("close", () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              $REQ.once("close", function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: $REQ.once('close', () => clearInterval($TIMER))
+                          - pattern: |-
+                              $REQ.once('close', () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              $REQ.once('close', function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: $REQ.on("close", () => clearInterval($TIMER))
+                          - pattern: |-
+                              $REQ.on("close", () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              $REQ.on("close", function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: $REQ.on('close', () => clearInterval($TIMER))
+                          - pattern: |-
+                              $REQ.on('close', () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              $REQ.on('close', function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: addAbortListener($ABORT_SIGNAL, () => clearInterval($TIMER))
+                          - pattern: |-
+                              addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: events.addAbortListener($ABORT_SIGNAL, () => clearInterval($TIMER))
+                          - pattern: |-
+                              events.addAbortListener($ABORT_SIGNAL, () => { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          - pattern: |-
+                              events.addAbortListener($ABORT_SIGNAL, function() { $$$CLEAN_BEFORE
+                              clearInterval($TIMER);
+                              $$$CLEAN_AFTER })
+                          stopBy: neighbor
+                        stopBy: neighbor
+                    stopBy: neighbor
+                stopBy: *id001
+        - inside:
+            kind: expression_statement
+            stopBy: neighbor
+founderImpact: As more customers use the service, abandoned listeners and timers can accumulate until the server
+  slows down or crashes.
+causalWhy: A long-lived emitter retains each registered callback; callbacks capturing request data keep that data
+  reachable after response termination. Intervals retain recurring work until cleared. Repeated registrations can
+  trigger MaxListenersExceededWarning, which is a warning rather than proof of a leak or a fatal exception. Heap
+  growth depends on retained payload size and deployment limits; no universal request count or heap threshold is
+  asserted. EventEmitter.on ignores a third signal-options argument in Node 24; EventTarget.addEventListener supports
+  signal options. A once listener can still be retained if its event never occurs.
+prescribedFix:
+  before: |-
+    app.get("/updates", (req, res) => {
+      const onUpdate = data => res.write(JSON.stringify(data));
+      hub.on("update", onUpdate);
+      const timer = setInterval(pollMetrics, 1000);
+    });
+  after: |-
+    import { addAbortListener } from "node:events";
+
+    app.get("/updates", (req, res) => {
+      const onUpdate = data => res.write(JSON.stringify(data));
+      hub.on("update", onUpdate);
+      const timer = setInterval(pollMetrics, 1000);
+      res.once("close", () => hub.off("update", onUpdate));
+      res.once("close", () => clearInterval(timer));
+    });
+
+    // EventTarget supports options.signal; EventEmitter.on does not.
+    function subscribeTarget(target, listener, signal) {
+      target.addEventListener("update", listener, { signal });
+    }
+    // For EventEmitter + AbortSignal, own and dispose this extra subscription too.
+    function subscribeEmitter(hub, listener, signal) {
+      hub.on("update", listener);
+      const subscription = addAbortListener(signal, () => hub.off("update", listener));
+      return () => { subscription[Symbol.dispose](); hub.off("update", listener); };
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not raise maxListeners or heap limits to hide retention; preserve response behavior and listener identity.
+  - Confirm the emitter or timer outlives the request; local/self-owned emitters, finite jobs and service-lifetime
+    subscriptions are not proven leaks.
+  - Do not assume EventEmitter.on accepts options.signal or that req.signal is a built-in IncomingMessage property.
+  - Prefer response close ownership; IncomingMessage close may precede response termination. Validate request-close
+    adapters separately.
+  - A once listener is out of this query, not guaranteed safe when its event never fires.
+  - Abort utility recognition does not prove its signal is ever aborted or its subscription disposed; verify the
+    actual signal owner and teardown ordering.
+  scope: 'Class A syntax candidate: route registration callbacks with two or three parameters, or standalone req/res-shaped
+    functions; direct on/addListener/addEventListener calls and bare setInterval. Same-handler direct close callbacks
+    with identical emitter/event/handler or timer suppress. EventTarget literal signal/once options suppress; EventEmitter
+    signal options do not. No import identity, emitter lifetime, aliases, reassignment, nested helper, conditional
+    execution, ordering or whole-path proof. Compound close/abort callbacks may contain surrounding direct statements.
+    Bare or events.addAbortListener with same-resource teardown suppresses; signal ownership/triggering is a caller
+    contract, not proven by this syntax. Request-owned stream error callbacks with direct same-emitter destruction
+    suppress. Nested conditional/helper cleanup does not suppress.'
+  verificationDirective: Run repeated request, disconnect and timer controls against actual Node EventEmitter/timers.
+    Assert exact listener identity removal, clear tracked intervals, test signal API contracts, and independently
+    test deployed HTTP lifecycle semantics.
+---
+id: leak-3-event-listener-leak-python
+language: python
+category: MEMORY_LEAK
+severity: HIGH
+markerTokens:
+- create_task
+- .connect
+matcher:
+  rule:
+    any:
+    - all:
+      - pattern: asyncio.create_task($$$ARGS)
+      - inside:
+          any:
+          - pattern: |-
+              async def $ROUTE_NAME(request: Request):
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request: Request) -> $TYPE:
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request: Request, $$$REST):
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request: Request, $$$REST) -> $TYPE:
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request):
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request) -> $TYPE:
+                  $$$BODY
+          stopBy:
+            kind: function_definition
+      - any:
+        - all:
+          - inside:
+              kind: assignment
+              has:
+                field: left
+                kind: identifier
+                pattern: $TASK
+                stopBy: neighbor
+              stopBy: neighbor
+          - not:
+              inside:
+                kind: function_definition
+                has:
+                  field: body
+                  kind: block
+                  has:
+                    kind: try_statement
+                    has:
+                      kind: finally_clause
+                      has:
+                        kind: block
+                        has:
+                          kind: expression_statement
+                          has:
+                            pattern: $TASK.cancel()
+                            stopBy: neighbor
+                          stopBy: neighbor
+                        stopBy: neighbor
+                      stopBy: neighbor
+                    stopBy: neighbor
+                stopBy:
+                  kind: function_definition
+        - inside:
+            kind: expression_statement
+            stopBy: neighbor
+    - all:
+      - any:
+        - pattern: $SIGNAL.connect($HANDLER)
+        - pattern: $SIGNAL.connect($HANDLER, $$$ARGS)
+      - any:
+        - pattern: signal.connect($$$ARGS)
+        - pattern: signals.$SIGNAL_PROPERTY.connect($$$SIGNAL_ARGS)
+      - inside:
+          any:
+          - pattern: |-
+              async def $ROUTE_NAME(request: Request):
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request: Request) -> $TYPE:
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request: Request, $$$REST):
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request: Request, $$$REST) -> $TYPE:
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request):
+                  $$$BODY
+          - pattern: |-
+              async def $ROUTE_NAME(request) -> $TYPE:
+                  $$$BODY
+          stopBy:
+            kind: function_definition
+      - not:
+          inside:
+            kind: function_definition
+            has:
+              field: body
+              kind: block
+              has:
+                kind: try_statement
+                has:
+                  kind: finally_clause
+                  has:
+                    kind: block
+                    has:
+                      kind: expression_statement
+                      has:
+                        pattern: $SIGNAL.disconnect($HANDLER)
+                        stopBy: neighbor
+                      stopBy: neighbor
+                    stopBy: neighbor
+                  stopBy: neighbor
+                stopBy: neighbor
+            stopBy:
+              kind: function_definition
+founderImpact: Work left running after customers disconnect can accumulate and exhaust the capacity needed to serve
+  other customers.
+causalWhy: 'A running task can retain a coroutine frame and its request data while it awaits recurring work. A shared
+  signal can retain connected callbacks. Creating work is not itself a leak: finite or independently owned tasks
+  may be intentional, and asyncio keeps weak task references. cancel requests cancellation; cleanup may need awaiting
+  and may be defeated by code swallowing CancelledError. The fixture proves 15 live recurring tasks before teardown,
+  not process OOM.'
+prescribedFix:
+  before: |-
+    async def route(request: Request):
+        task = asyncio.create_task(poll_updates(request))
+        return {"ok": True}
+  after: |-
+    from contextlib import suppress
+
+    async def route(request: Request):
+        task = asyncio.create_task(poll_updates(request))
+        try:
+            return await serve_response(request)
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+guardrails:
+  prohibitedModifications:
+  - Preserve request behavior and ownership boundaries; never cancel intentionally application-owned work merely
+    to silence this rule.
+  - Cancel and await only the task created by this request; do not swallow unrelated errors or CancelledError in
+    the worker.
+  - Do not close deferred response work before its actual lifetime ends; validate deployed framework disconnect
+    handling.
+  - Confirm signal receiver identity and matching disconnect signature; do not treat arbitrary database connect
+    calls as listeners.
+  scope: 'Class A syntax candidate: asyncio.create_task in async functions with literal request or request: Request
+    parameter, including return annotations; simple and annotated identifier assignments and untracked calls. Direct
+    same-function top-level try/finally cancel suppresses. Literal signal.connect and signals.NAME.connect receivers
+    only, paired by handler and receiver for finally disconnect. No call_later matcher, import alias, arbitrary
+    receiver, task completion, inter-procedural lifetime, decorator identity or cancellation-proof analysis.'
+  verificationDirective: Run real asyncio recurring tasks across 15 bounded request models; inspect live task counts
+    before shutdown, cancel and await all test tasks, verify zero pending worker tasks on clean return, and separately
+    exercise framework cancellation.

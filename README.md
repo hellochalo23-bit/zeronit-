@@ -1,0 +1,48 @@
+# ZeroNit
+
+Local-first, outage-only code review engine (`$0.00` deterministic AST core + optional `gemini-4-hydrogen-high` Stage 1 & blinded `gemini-3.8-flash-high` Stage 2 verification).
+
+## Install & Setup
+
+Requires **Python 3.11+**, `PyYAML`, and pinned **`ast-grep 0.51.0`** (`ZERONIT_AST_GREP`).
+
+```powershell
+# Register global `zeronit` command into Python Scripts/ (zero build deps needed)
+python scripts/install_local_cli.py
+
+# Or via standard Python editable install when setuptools is present:
+pip install --no-deps --no-build-isolation -e .
+```
+
+## Core Commands
+
+- **Instant Local AST Scan ($0.00 CPU)**:
+  ```powershell
+  zeronit scan . --diff
+  zeronit scan path/to/file.ts --promptbox
+  ```
+- **Zero-Token PR Report (`.coderabbit.yaml` + Diff Secret Gate + Markdown / SARIF 2.1.0)**:
+  ```powershell
+  zeronit report . --base-ref origin/main --format markdown
+  zeronit report . --base-ref origin/main --format sarif --out zeronit.sarif.json
+  ```
+- **Dual-Model Semantic Review + Verified Surgical Patches**:
+  ```powershell
+  zeronit review . --base-ref main --deep-review --verify-gemini --suggest-patches --format markdown
+  ```
+- **Verified Auto-Patch (`heal`)**:
+  ```powershell
+  zeronit heal path/to/file.ts --stage1-provider hydrogen
+  ```
+- **GitHub PR Commenter (Sticky Summary + Inline Suggestion Blocks)**:
+  ```powershell
+  zeronit pr-post zeronit-report.json --repo owner/repo --pr 42 --head-sha <sha>
+  ```
+- **Repo Onboarding, Pre-Commit Hook & MCP Server**:
+  ```powershell
+  zeronit init .
+  zeronit install-hook .
+  zeronit mcp
+  ```
+
+Exposes 4 MCP tools over JSON-RPC stdio: `zeronit_scan`, `zeronit_report`, `zeronit_review`, and `zeronit_heal`.

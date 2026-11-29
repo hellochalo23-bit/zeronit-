@@ -1,0 +1,1547 @@
+id: frame-1-server-action-auth-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+  - '''use server'''
+  - '"use server"'
+  - db
+  - prisma
+  - sql
+matcher:
+  rule:
+    all:
+      - all:
+          - any:
+              - kind: expression_statement
+              - kind: return_statement
+              - kind: lexical_declaration
+          - inside:
+              all:
+                - kind: statement_block
+                - inside:
+                    all:
+                      - any:
+                          - kind: function_declaration
+                          - kind: arrow_function
+                          - kind: function_expression
+                      - regex: ^async\b
+                    field: body
+                - any:
+                    - has:
+                        all:
+                          - kind: expression_statement
+                          - has:
+                              all:
+                                - kind: string
+                                - regex: ^(?:"use server"|'use server')$
+                          - not:
+                              follows:
+                                not:
+                                  any:
+                                    - all:
+                                        - kind: expression_statement
+                                        - has:
+                                            kind: string
+                                    - kind: comment
+                                    - regex: ^\{$
+                                stopBy: end
+                    - inside:
+                        all:
+                          - any:
+                              - all:
+                                  - kind: function_declaration
+                                  - inside:
+                                      all: &id001
+                                        - kind: export_statement
+                                        - inside:
+                                            kind: program
+                              - all:
+                                  - any:
+                                      - kind: arrow_function
+                                      - kind: function_expression
+                                  - inside:
+                                      all:
+                                        - kind: variable_declarator
+                                        - inside:
+                                            all:
+                                              - kind: lexical_declaration
+                                              - inside:
+                                                  all: *id001
+                          - inside:
+                              all:
+                                - kind: program
+                                - has:
+                                    all:
+                                      - kind: expression_statement
+                                      - has:
+                                          all:
+                                            - kind: string
+                                            - regex: ^(?:"use server"|'use server')$
+                                      - not:
+                                          follows:
+                                            not:
+                                              any:
+                                                - all:
+                                                    - kind: expression_statement
+                                                    - has:
+                                                        kind: string
+                                                - kind: comment
+                                                - regex: ^\{$
+                                            stopBy: end
+                              stopBy: end
+                        field: body
+      - has:
+          any:
+            - all:
+                - any:
+                    - pattern: $DB.$MODEL.$MUTATE($$$ARGS)
+                    - pattern: $DB.$MUTATE($$$ARGS)
+                - has:
+                    all:
+                      - kind: member_expression
+                      - has:
+                          all:
+                            - kind: property_identifier
+                            - regex: ^(?:create|createMany|update|updateMany|upsert|delete|deleteMany|insert|remove|replace|truncate)$
+                          field: property
+                      - has:
+                          any:
+                            - all: &id002
+                                - kind: identifier
+                                - regex: ^(?:db|prisma|sql)$
+                            - all:
+                                - kind: member_expression
+                                - has:
+                                    all: *id002
+                                    field: object
+                          field: object
+                    field: function
+            - all:
+                - kind: call_expression
+                - has:
+                    all:
+                      - kind: identifier
+                      - regex: ^sql$
+                    field: function
+                - has:
+                    all:
+                      - kind: template_string
+                      - regex: ^`\s*(?i:DELETE\s+FROM|UPDATE\s+[a-z_][a-z_0-9]*\s+SET|INSERT\s+INTO|TRUNCATE\s+TABLE)\b
+                    field: arguments
+          stopBy:
+            any:
+              - kind: function_declaration
+              - kind: function_expression
+              - kind: arrow_function
+              - kind: generator_function
+              - kind: generator_function_declaration
+              - kind: method_definition
+              - kind: class_static_block
+              - kind: class_body
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION) $FAIL
+              - &id004
+                has:
+                  any:
+                    - any: &id003
+                        - kind: return_statement
+                        - kind: throw_statement
+                    - all:
+                        - kind: statement_block
+                        - has:
+                            any: *id003
+                  field: consequence
+              - &id005
+                follows:
+                  all:
+                    - kind: lexical_declaration
+                    - regex: ^const\b
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: identifier
+                                - pattern: $SESSION
+                              field: name
+                          - &id006
+                            has:
+                              all:
+                                - kind: await_expression
+                                - has:
+                                    all:
+                                      - pattern: $AUTH($$$AUTH_ARGS)
+                                      - has:
+                                          all:
+                                            - kind: identifier
+                                            - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                          field: function
+                              field: value
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - kind: expression_statement
+              - has:
+                  all:
+                    - kind: await_expression
+                    - has:
+                        pattern: auth.protect($$$PROTECT_ARGS)
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user?.id) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user.id) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.userId) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.userId) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER) $FAIL
+              - *id004
+              - follows:
+                  all:
+                    - &id007
+                      kind: lexical_declaration
+                    - &id008
+                      regex: ^const\b
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^(?:userId|user|session)$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^(?:userId|user|session)$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"(?:userId|user|session)"|'(?:userId|user|session)')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.id) $FAIL
+              - *id004
+              - &id009
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^user$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^user$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"user"|'user')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.id) $FAIL
+              - *id004
+              - *id009
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.user) $FAIL
+              - *id004
+              - &id010
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^session$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^session$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"session"|'session')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.user) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.userId) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.userId) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.user?.id) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.user.id) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER) $FAIL
+              - *id004
+              - &id011
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    all:
+                                      - kind: pair_pattern
+                                      - has:
+                                          any:
+                                            - all:
+                                                - kind: property_identifier
+                                                - regex: ^data$
+                                            - all:
+                                                - kind: string
+                                                - regex: ^(?:"data"|'data')$
+                                          field: key
+                                      - has:
+                                          all:
+                                            - kind: object_pattern
+                                            - has:
+                                                any:
+                                                  - all:
+                                                      - kind: shorthand_property_identifier_pattern
+                                                      - pattern: $USER
+                                                      - regex: ^user$
+                                                  - all:
+                                                      - kind: pair_pattern
+                                                      - has:
+                                                          any:
+                                                            - all:
+                                                                - kind: property_identifier
+                                                                - regex: ^user$
+                                                            - all:
+                                                                - kind: string
+                                                                - regex: ^(?:"user"|'user')$
+                                                          field: key
+                                                      - has:
+                                                          all:
+                                                            - kind: identifier
+                                                            - pattern: $USER
+                                                          field: value
+                                          field: value
+                              field: name
+                          - has:
+                              all:
+                                - kind: await_expression
+                                - has:
+                                    pattern: supabase.auth.getUser($$$SUPABASE_ARGS)
+                              field: value
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.id) $FAIL
+              - *id004
+              - *id011
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.id) $FAIL
+              - *id004
+              - *id011
+            stopBy: end
+founderImpact: An exported Server Action can run before verifying the caller, letting an anonymous caller delete
+  account data.
+causalWhy: A reachable Server Action can receive direct POSTs. A database write that executes before the caller
+  is authenticated can run for an anonymous caller.
+prescribedFix:
+  before: |
+    'use server';
+    import { db } from "@/lib/db";
+
+    export async function deleteInvoice(id) {
+      await db.invoice.delete({ where: { id } });
+    }
+  after: |
+    'use server';
+    import { auth } from "@/auth";
+    import { db } from "@/lib/db";
+
+    export async function deleteInvoice(id) {
+      const session = await auth();
+      if (!session?.user) throw new Error("Sign-in required");
+      await db.invoice.deleteMany({ where: { id, ownerId: session.user.id } });
+    }
+guardrails:
+  scope: Matches direct mutations on db, prisma, or sql in straight-line async action statements. Recognizes
+    same-body auth bindings followed by a preceding fail-closed check, including direct destructured userId,
+    user, or session and renamed aliases. Also recognizes awaited auth.protect(). Binding provenance, external
+    authorization and indirect calls require review. Recognizes leading literal DML in direct sql templates.
+    Recognizes identity-specific property checks on destructured user and session, and the nested user from
+    supabase.auth.getUser().
+  prohibitedModifications:
+    - Keep the action or route contract and unrelated behavior intact.
+    - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Exercise the action anonymously, as a different owner, and as the authorized owner.
+---
+id: frame-1-server-action-auth-tsx
+language: tsx
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+  - '''use server'''
+  - '"use server"'
+  - db
+  - prisma
+  - sql
+matcher:
+  rule:
+    all:
+      - all:
+          - any:
+              - kind: expression_statement
+              - kind: return_statement
+              - kind: lexical_declaration
+          - inside:
+              all:
+                - kind: statement_block
+                - inside:
+                    all:
+                      - any:
+                          - kind: function_declaration
+                          - kind: arrow_function
+                          - kind: function_expression
+                      - regex: ^async\b
+                    field: body
+                - any:
+                    - has:
+                        all:
+                          - kind: expression_statement
+                          - has:
+                              all:
+                                - kind: string
+                                - regex: ^(?:"use server"|'use server')$
+                          - not:
+                              follows:
+                                not:
+                                  any:
+                                    - all:
+                                        - kind: expression_statement
+                                        - has:
+                                            kind: string
+                                    - kind: comment
+                                    - regex: ^\{$
+                                stopBy: end
+                    - inside:
+                        all:
+                          - any:
+                              - all:
+                                  - kind: function_declaration
+                                  - inside:
+                                      all: &id001
+                                        - kind: export_statement
+                                        - inside:
+                                            kind: program
+                              - all:
+                                  - any:
+                                      - kind: arrow_function
+                                      - kind: function_expression
+                                  - inside:
+                                      all:
+                                        - kind: variable_declarator
+                                        - inside:
+                                            all:
+                                              - kind: lexical_declaration
+                                              - inside:
+                                                  all: *id001
+                          - inside:
+                              all:
+                                - kind: program
+                                - has:
+                                    all:
+                                      - kind: expression_statement
+                                      - has:
+                                          all:
+                                            - kind: string
+                                            - regex: ^(?:"use server"|'use server')$
+                                      - not:
+                                          follows:
+                                            not:
+                                              any:
+                                                - all:
+                                                    - kind: expression_statement
+                                                    - has:
+                                                        kind: string
+                                                - kind: comment
+                                                - regex: ^\{$
+                                            stopBy: end
+                              stopBy: end
+                        field: body
+      - has:
+          any:
+            - all:
+                - any:
+                    - pattern: $DB.$MODEL.$MUTATE($$$ARGS)
+                    - pattern: $DB.$MUTATE($$$ARGS)
+                - has:
+                    all:
+                      - kind: member_expression
+                      - has:
+                          all:
+                            - kind: property_identifier
+                            - regex: ^(?:create|createMany|update|updateMany|upsert|delete|deleteMany|insert|remove|replace|truncate)$
+                          field: property
+                      - has:
+                          any:
+                            - all: &id002
+                                - kind: identifier
+                                - regex: ^(?:db|prisma|sql)$
+                            - all:
+                                - kind: member_expression
+                                - has:
+                                    all: *id002
+                                    field: object
+                          field: object
+                    field: function
+            - all:
+                - kind: call_expression
+                - has:
+                    all:
+                      - kind: identifier
+                      - regex: ^sql$
+                    field: function
+                - has:
+                    all:
+                      - kind: template_string
+                      - regex: ^`\s*(?i:DELETE\s+FROM|UPDATE\s+[a-z_][a-z_0-9]*\s+SET|INSERT\s+INTO|TRUNCATE\s+TABLE)\b
+                    field: arguments
+          stopBy:
+            any:
+              - kind: function_declaration
+              - kind: function_expression
+              - kind: arrow_function
+              - kind: generator_function
+              - kind: generator_function_declaration
+              - kind: method_definition
+              - kind: class_static_block
+              - kind: class_body
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION) $FAIL
+              - &id004
+                has:
+                  any:
+                    - any: &id003
+                        - kind: return_statement
+                        - kind: throw_statement
+                    - all:
+                        - kind: statement_block
+                        - has:
+                            any: *id003
+                  field: consequence
+              - &id005
+                follows:
+                  all:
+                    - kind: lexical_declaration
+                    - regex: ^const\b
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: identifier
+                                - pattern: $SESSION
+                              field: name
+                          - &id006
+                            has:
+                              all:
+                                - kind: await_expression
+                                - has:
+                                    all:
+                                      - pattern: $AUTH($$$AUTH_ARGS)
+                                      - has:
+                                          all:
+                                            - kind: identifier
+                                            - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                          field: function
+                              field: value
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - kind: expression_statement
+              - has:
+                  all:
+                    - kind: await_expression
+                    - has:
+                        pattern: auth.protect($$$PROTECT_ARGS)
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user?.id) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user.id) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.userId) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.userId) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER) $FAIL
+              - *id004
+              - follows:
+                  all:
+                    - &id007
+                      kind: lexical_declaration
+                    - &id008
+                      regex: ^const\b
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^(?:userId|user|session)$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^(?:userId|user|session)$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"(?:userId|user|session)"|'(?:userId|user|session)')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.id) $FAIL
+              - *id004
+              - &id009
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^user$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^user$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"user"|'user')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.id) $FAIL
+              - *id004
+              - *id009
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.user) $FAIL
+              - *id004
+              - &id010
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^session$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^session$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"session"|'session')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.user) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.userId) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.userId) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.user?.id) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.user.id) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER) $FAIL
+              - *id004
+              - &id011
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    all:
+                                      - kind: pair_pattern
+                                      - has:
+                                          any:
+                                            - all:
+                                                - kind: property_identifier
+                                                - regex: ^data$
+                                            - all:
+                                                - kind: string
+                                                - regex: ^(?:"data"|'data')$
+                                          field: key
+                                      - has:
+                                          all:
+                                            - kind: object_pattern
+                                            - has:
+                                                any:
+                                                  - all:
+                                                      - kind: shorthand_property_identifier_pattern
+                                                      - pattern: $USER
+                                                      - regex: ^user$
+                                                  - all:
+                                                      - kind: pair_pattern
+                                                      - has:
+                                                          any:
+                                                            - all:
+                                                                - kind: property_identifier
+                                                                - regex: ^user$
+                                                            - all:
+                                                                - kind: string
+                                                                - regex: ^(?:"user"|'user')$
+                                                          field: key
+                                                      - has:
+                                                          all:
+                                                            - kind: identifier
+                                                            - pattern: $USER
+                                                          field: value
+                                          field: value
+                              field: name
+                          - has:
+                              all:
+                                - kind: await_expression
+                                - has:
+                                    pattern: supabase.auth.getUser($$$SUPABASE_ARGS)
+                              field: value
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.id) $FAIL
+              - *id004
+              - *id011
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.id) $FAIL
+              - *id004
+              - *id011
+            stopBy: end
+founderImpact: An exported Server Action can run before verifying the caller, letting an anonymous caller delete
+  account data.
+causalWhy: A reachable Server Action can receive direct POSTs. A database write that executes before the caller
+  is authenticated can run for an anonymous caller.
+prescribedFix:
+  before: |
+    'use server';
+    import { db } from "@/lib/db";
+
+    export async function deleteInvoice(id) {
+      await db.invoice.delete({ where: { id } });
+    }
+  after: |
+    'use server';
+    import { auth } from "@/auth";
+    import { db } from "@/lib/db";
+
+    export async function deleteInvoice(id) {
+      const session = await auth();
+      if (!session?.user) throw new Error("Sign-in required");
+      await db.invoice.deleteMany({ where: { id, ownerId: session.user.id } });
+    }
+guardrails:
+  scope: Matches direct mutations on db, prisma, or sql in straight-line async action statements. Recognizes
+    same-body auth bindings followed by a preceding fail-closed check, including direct destructured userId,
+    user, or session and renamed aliases. Also recognizes awaited auth.protect(). Binding provenance, external
+    authorization and indirect calls require review. Recognizes leading literal DML in direct sql templates.
+    Recognizes identity-specific property checks on destructured user and session, and the nested user from
+    supabase.auth.getUser().
+  prohibitedModifications:
+    - Keep the action or route contract and unrelated behavior intact.
+    - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Exercise the action anonymously, as a different owner, and as the authorized owner.
+---
+id: frame-1-server-action-auth-javascript
+language: javascript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+  - '''use server'''
+  - '"use server"'
+  - db
+  - prisma
+  - sql
+matcher:
+  rule:
+    all:
+      - all:
+          - any:
+              - kind: expression_statement
+              - kind: return_statement
+              - kind: lexical_declaration
+          - inside:
+              all:
+                - kind: statement_block
+                - inside:
+                    all:
+                      - any:
+                          - kind: function_declaration
+                          - kind: arrow_function
+                          - kind: function_expression
+                      - regex: ^async\b
+                    field: body
+                - any:
+                    - has:
+                        all:
+                          - kind: expression_statement
+                          - has:
+                              all:
+                                - kind: string
+                                - regex: ^(?:"use server"|'use server')$
+                          - not:
+                              follows:
+                                not:
+                                  any:
+                                    - all:
+                                        - kind: expression_statement
+                                        - has:
+                                            kind: string
+                                    - kind: comment
+                                    - regex: ^\{$
+                                stopBy: end
+                    - inside:
+                        all:
+                          - any:
+                              - all:
+                                  - kind: function_declaration
+                                  - inside:
+                                      all: &id001
+                                        - kind: export_statement
+                                        - inside:
+                                            kind: program
+                              - all:
+                                  - any:
+                                      - kind: arrow_function
+                                      - kind: function_expression
+                                  - inside:
+                                      all:
+                                        - kind: variable_declarator
+                                        - inside:
+                                            all:
+                                              - kind: lexical_declaration
+                                              - inside:
+                                                  all: *id001
+                          - inside:
+                              all:
+                                - kind: program
+                                - has:
+                                    all:
+                                      - kind: expression_statement
+                                      - has:
+                                          all:
+                                            - kind: string
+                                            - regex: ^(?:"use server"|'use server')$
+                                      - not:
+                                          follows:
+                                            not:
+                                              any:
+                                                - all:
+                                                    - kind: expression_statement
+                                                    - has:
+                                                        kind: string
+                                                - kind: comment
+                                                - regex: ^\{$
+                                            stopBy: end
+                              stopBy: end
+                        field: body
+      - has:
+          any:
+            - all:
+                - any:
+                    - pattern: $DB.$MODEL.$MUTATE($$$ARGS)
+                    - pattern: $DB.$MUTATE($$$ARGS)
+                - has:
+                    all:
+                      - kind: member_expression
+                      - has:
+                          all:
+                            - kind: property_identifier
+                            - regex: ^(?:create|createMany|update|updateMany|upsert|delete|deleteMany|insert|remove|replace|truncate)$
+                          field: property
+                      - has:
+                          any:
+                            - all: &id002
+                                - kind: identifier
+                                - regex: ^(?:db|prisma|sql)$
+                            - all:
+                                - kind: member_expression
+                                - has:
+                                    all: *id002
+                                    field: object
+                          field: object
+                    field: function
+            - all:
+                - kind: call_expression
+                - has:
+                    all:
+                      - kind: identifier
+                      - regex: ^sql$
+                    field: function
+                - has:
+                    all:
+                      - kind: template_string
+                      - regex: ^`\s*(?i:DELETE\s+FROM|UPDATE\s+[a-z_][a-z_0-9]*\s+SET|INSERT\s+INTO|TRUNCATE\s+TABLE)\b
+                    field: arguments
+          stopBy:
+            any:
+              - kind: function_declaration
+              - kind: function_expression
+              - kind: arrow_function
+              - kind: generator_function
+              - kind: generator_function_declaration
+              - kind: method_definition
+              - kind: class_static_block
+              - kind: class_body
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION) $FAIL
+              - &id004
+                has:
+                  any:
+                    - any: &id003
+                        - kind: return_statement
+                        - kind: throw_statement
+                    - all:
+                        - kind: statement_block
+                        - has:
+                            any: *id003
+                  field: consequence
+              - &id005
+                follows:
+                  all:
+                    - kind: lexical_declaration
+                    - regex: ^const\b
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: identifier
+                                - pattern: $SESSION
+                              field: name
+                          - &id006
+                            has:
+                              all:
+                                - kind: await_expression
+                                - has:
+                                    all:
+                                      - pattern: $AUTH($$$AUTH_ARGS)
+                                      - has:
+                                          all:
+                                            - kind: identifier
+                                            - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                          field: function
+                              field: value
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - kind: expression_statement
+              - has:
+                  all:
+                    - kind: await_expression
+                    - has:
+                        pattern: auth.protect($$$PROTECT_ARGS)
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user?.id) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user.id) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.userId) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.userId) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER) $FAIL
+              - *id004
+              - follows:
+                  all:
+                    - &id007
+                      kind: lexical_declaration
+                    - &id008
+                      regex: ^const\b
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^(?:userId|user|session)$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^(?:userId|user|session)$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"(?:userId|user|session)"|'(?:userId|user|session)')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.id) $FAIL
+              - *id004
+              - &id009
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^user$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^user$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"user"|'user')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.id) $FAIL
+              - *id004
+              - *id009
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.user) $FAIL
+              - *id004
+              - &id010
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    any:
+                                      - all:
+                                          - kind: shorthand_property_identifier_pattern
+                                          - pattern: $USER
+                                          - regex: ^session$
+                                      - all:
+                                          - kind: pair_pattern
+                                          - has:
+                                              any:
+                                                - all:
+                                                    - kind: property_identifier
+                                                    - regex: ^session$
+                                                - all:
+                                                    - kind: string
+                                                    - regex: ^(?:"session"|'session')$
+                                              field: key
+                                          - has:
+                                              all:
+                                                - kind: identifier
+                                                - pattern: $USER
+                                              field: value
+                              field: name
+                          - *id006
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.user) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.userId) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.userId) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.user?.id) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.user.id) $FAIL
+              - *id004
+              - *id010
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER) $FAIL
+              - *id004
+              - &id011
+                follows:
+                  all:
+                    - *id007
+                    - *id008
+                    - has:
+                        all:
+                          - kind: variable_declarator
+                          - has:
+                              all:
+                                - kind: object_pattern
+                                - has:
+                                    all:
+                                      - kind: pair_pattern
+                                      - has:
+                                          any:
+                                            - all:
+                                                - kind: property_identifier
+                                                - regex: ^data$
+                                            - all:
+                                                - kind: string
+                                                - regex: ^(?:"data"|'data')$
+                                          field: key
+                                      - has:
+                                          all:
+                                            - kind: object_pattern
+                                            - has:
+                                                any:
+                                                  - all:
+                                                      - kind: shorthand_property_identifier_pattern
+                                                      - pattern: $USER
+                                                      - regex: ^user$
+                                                  - all:
+                                                      - kind: pair_pattern
+                                                      - has:
+                                                          any:
+                                                            - all:
+                                                                - kind: property_identifier
+                                                                - regex: ^user$
+                                                            - all:
+                                                                - kind: string
+                                                                - regex: ^(?:"user"|'user')$
+                                                          field: key
+                                                      - has:
+                                                          all:
+                                                            - kind: identifier
+                                                            - pattern: $USER
+                                                          field: value
+                                          field: value
+                              field: name
+                          - has:
+                              all:
+                                - kind: await_expression
+                                - has:
+                                    pattern: supabase.auth.getUser($$$SUPABASE_ARGS)
+                              field: value
+                  stopBy: end
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER?.id) $FAIL
+              - *id004
+              - *id011
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$USER.id) $FAIL
+              - *id004
+              - *id011
+            stopBy: end
+founderImpact: An exported Server Action can run before verifying the caller, letting an anonymous caller delete
+  account data.
+causalWhy: A reachable Server Action can receive direct POSTs. A database write that executes before the caller
+  is authenticated can run for an anonymous caller.
+prescribedFix:
+  before: |
+    'use server';
+    import { db } from "@/lib/db";
+
+    export async function deleteInvoice(id) {
+      await db.invoice.delete({ where: { id } });
+    }
+  after: |
+    'use server';
+    import { auth } from "@/auth";
+    import { db } from "@/lib/db";
+
+    export async function deleteInvoice(id) {
+      const session = await auth();
+      if (!session?.user) throw new Error("Sign-in required");
+      await db.invoice.deleteMany({ where: { id, ownerId: session.user.id } });
+    }
+guardrails:
+  scope: Matches direct mutations on db, prisma, or sql in straight-line async action statements. Recognizes
+    same-body auth bindings followed by a preceding fail-closed check, including direct destructured userId,
+    user, or session and renamed aliases. Also recognizes awaited auth.protect(). Binding provenance, external
+    authorization and indirect calls require review. Recognizes leading literal DML in direct sql templates.
+    Recognizes identity-specific property checks on destructured user and session, and the nested user from
+    supabase.auth.getUser().
+  prohibitedModifications:
+    - Keep the action or route contract and unrelated behavior intact.
+    - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Exercise the action anonymously, as a different owner, and as the authorized owner.

@@ -1,0 +1,137 @@
+id: ca-5-worker-thread-race
+language: ruby
+category: RACE_CONDITION
+severity: CRITICAL
+markerTokens:
+  - "@@"
+matcher:
+  rule:
+    all:
+      - pattern: '$STATE = $VALUE'
+      - has:
+          kind: class_variable
+          pattern: $STATE
+          field: left
+          stopBy: neighbor
+      - inside:
+          kind: method
+          stopBy: end
+      - inside:
+          kind: class
+          has:
+            field: name
+            any:
+              - kind: constant
+                regex: '(?:Controller|Job|Worker)$'
+              - kind: scope_resolution
+                regex: '(?:Controller|Job|Worker)$'
+            stopBy: end
+          stopBy:
+            all:
+              - kind: class
+              - not:
+                  has:
+                    field: name
+                    any:
+                      - kind: constant
+                        regex: '(?:Controller|Job|Worker)$'
+                      - kind: scope_resolution
+                        regex: '(?:Controller|Job|Worker)$'
+                    stopBy: end
+      - any:
+          - not:
+              inside:
+                all:
+                  - any:
+                      - pattern: |
+                          $LOCK.synchronize do
+                            $$$BODY
+                          end
+                      - pattern: '$LOCK.synchronize { $$$BODY }'
+                  - inside:
+                      kind: class
+                      has:
+                        all:
+                          - pattern: '$LOCK = Mutex.new'
+                          - not:
+                              inside:
+                                kind: method
+                                stopBy: end
+                        stopBy: end
+                      stopBy: end
+                stopBy: end
+          - all:
+              - inside:
+                  all:
+                    - any:
+                        - pattern: |
+                            $LOCK.synchronize do
+                              $$$BODY
+                            end
+                        - pattern: '$LOCK.synchronize { $$$BODY }'
+                    - inside:
+                        kind: class
+                        has:
+                          all:
+                            - pattern: '$LOCK = Mutex.new'
+                            - not:
+                                inside:
+                                  kind: method
+                                  stopBy: end
+                          stopBy: end
+                        stopBy: end
+                  stopBy: end
+              - inside:
+                  kind: method
+                  has:
+                    all:
+                      - kind: class_variable
+                        pattern: $STATE
+                      - not:
+                          inside:
+                            kind: assignment
+                            field: left
+                            stopBy: end
+                      - not:
+                          inside:
+                            kind: operator_assignment
+                            field: left
+                            stopBy: end
+                      - not:
+                          inside:
+                            any:
+                              - pattern: |
+                                  $LOCK.synchronize do
+                                    $$$BODY
+                                  end
+                              - pattern: '$LOCK.synchronize { $$$BODY }'
+                            stopBy: end
+                    stopBy: end
+                  stopBy: end
+
+founderImpact: "A busy service can attach one customer's data to another customer's request, corrupting records and breaking customer trust."
+causalWhy: >-
+  Ruby class variables are visible across instances of the same class within one process, so overlapping request or job calls can overwrite shared state another call is using. This is a candidate finding because syntax cannot prove that calls overlap, how the framework schedules instances, or whether processes share memory. The matcher suppresses only a synchronize block whose same syntactic lock receiver is initialized with Mutex.new at class scope; it cannot prove that the lock remains stable or guards every read and write.
+prescribedFix:
+  before: |
+    class RequestController
+      @@current_user = nil
+
+      def show(current_user)
+        @@current_user = current_user
+      end
+    end
+  after: |
+    class RequestController
+      def show(current_user)
+        @current_user = current_user
+      end
+    end
+guardrails:
+  prohibitedModifications:
+    - "Do not move request-specific identity into class-wide state or change the framework instance lifecycle."
+    - "Do not add a new Mutex inside each action; separate mutex objects do not coordinate different requests."
+    - "Do not change the action method signature or its caller contract."
+  scope: SURGICAL_BLOCK_REPLACE
+  verificationDirective: >-
+    Re-run the broken and fixed Ruby fixture pair and a deterministic overlapping-thread harness under the target worker runtime. For any claimed Mutex protection, confirm that the same class-level Mutex is reused and guards every relevant read and write; this AST rule cannot establish complete lock coverage, runtime scheduling, process boundaries, or framework lifecycle.

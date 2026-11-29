@@ -1,0 +1,95 @@
+# ZeroNit Master Error Book — Volume 1: TypeScript / Node.js
+# Rule: sec-cors-008
+id: "sec-cors-008"
+language: "typescript"
+category: "SECURITY_VULN"
+severity: "CRITICAL"
+
+markerTokens:
+  - "Access-Control-Allow-Origin"
+  - "origin"
+
+matcher:
+  rule:
+    any:
+      - pattern: $RES.setHeader("Access-Control-Allow-Origin", $REQ.headers.origin)
+      - pattern: $RES.header("Access-Control-Allow-Origin", $REQ.headers.origin)
+      - pattern: $RES.set("Access-Control-Allow-Origin", $REQ.headers.origin)
+      - all:
+          - any:
+              - pattern: $RES.setHeader("Access-Control-Allow-Origin", "*")
+              - pattern: $RES.header("Access-Control-Allow-Origin", "*")
+              - pattern: $RES.set("Access-Control-Allow-Origin", "*")
+          - inside:
+              kind: expression_statement
+              inside:
+                kind: statement_block
+                has:
+                  kind: expression_statement
+                  has:
+                    any:
+                      - pattern: $RES.setHeader("Access-Control-Allow-Credentials", "true")
+                      - pattern: $RES.header("Access-Control-Allow-Credentials", "true")
+                      - pattern: $RES.set("Access-Control-Allow-Credentials", "true")
+                    stopBy: neighbor
+                  stopBy: neighbor
+                stopBy: neighbor
+              stopBy: neighbor
+
+founderImpact: "Unsafe cross-site access can expose private customer records, while invalid access settings can block customer purchases."
+
+causalWhy: >-
+  Reflecting an attacker-controlled Origin allows that origin's browser script
+  to read a response when the rest of the CORS check succeeds. Private-data theft
+  additionally requires a sensitive response and usable authorization, such as
+  cookies that the browser actually sends with a credentialed cross-site request.
+  In contrast, a wildcard allowed origin combined with allow-credentials true
+  fails the browser's credentialed CORS check; it does not enable a credentialed
+  response-read bypass. Requests can still reach the server because CORS controls
+  browser response visibility, not server-side authentication or CSRF protection.
+  The wildcard branch finds same-response setters in the same immediate block,
+  not proof that they execute together or remain the final emitted headers.
+
+prescribedFix:
+  before: |
+    res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+  after: |
+    // Express example: replace with the application's configured trusted origins.
+    const allowedOrigins = new Set(["https://app.example.com"]);
+    const origin = req.headers.origin;
+    res.removeHeader("Access-Control-Allow-Origin");
+    res.removeHeader("Access-Control-Allow-Credentials");
+    res.vary("Origin");
+    if (typeof origin === "string" && allowedOrigins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+    }
+
+guardrails:
+  requiredInvariants:
+    - "Publish a CRITICAL security diagnostic only after confirming untrusted origin acceptance, absent effective allowlisting, and an actual sensitive browser-readable response path."
+    - "Do not publish the wildcard-plus-credentials combination alone as credential theft; it is an invalid credentialed CORS policy, and an outage claim requires separate evidence and appropriate classification."
+    - "Trace the final headers, request credentials, middleware order, and control flow; an earlier exact allowlist may already make reflected output safe."
+    - "Use exact trusted origins including scheme and port; reject unexpected null origins, substring/suffix lookalikes, and origins learned from the current request."
+    - "Merge Vary: Origin with existing Vary values when responses depend on Origin; the shown vary method is Express-specific."
+    - "The syntax scope is canonical-cased manual header setters; middleware options, lowercase names, object setters, aliases, and proxy configuration need separate coverage."
+  prohibitedModifications:
+    - "Do not replace authentication, authorization, or CSRF protection with a CORS policy."
+    - "Do not leave permissive headers on denied-origin responses or let later middleware reintroduce them."
+    - "Do not invent production allowlist entries; the example domain is a placeholder."
+    - "Do not force credentialed CORS onto a deliberately public endpoint; an intentional public policy may keep wildcard origin while omitting credentials."
+    - "Do not change unrelated response bodies, route signatures, or business logic."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: >-
+  Compile the extracted matcher with ast-grep 0.51.0 using the project's verified
+  runner. Test reflected origins, wildcard/credentials setters in either order,
+  and different response handles as structural fixtures. The whitelisted
+  reflection case must be suppressed by semantic verification. Run npm test and
+  the project's browser integration suite with trusted, hostile, lookalike, null,
+  and missing Origin values; assert final headers, merged Vary behavior, and no
+  private response read from a hostile origin with credentials actually eligible
+  for cross-site delivery. Separately demonstrate that wildcard plus credentials
+  is blocked by the browser; do not use a plain HTTP client to claim a browser
+  CORS bypass. Test preflight and actual responses, not just the initial setters.

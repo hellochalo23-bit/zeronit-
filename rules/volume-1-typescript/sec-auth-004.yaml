@@ -1,0 +1,72 @@
+# ZeroNit Master Error Book — Volume 1: TypeScript / Node.js
+# Rule: sec-auth-004
+id: "sec-auth-004"
+language: "typescript"
+category: "SECURITY_VULN"
+severity: "HIGH"
+
+markerTokens:
+  - "authorization"
+  - "x-api-key"
+  - "x-api-token"
+  - "API_SECRET"
+  - "API_TOKEN"
+  - "AUTH_TOKEN"
+  - "API_KEY"
+
+matcher:
+  rule:
+    all:
+      - any:
+          - pattern: $LEFT === $RIGHT
+          - pattern: $LEFT !== $RIGHT
+      - has:
+          any:
+            - pattern: $REQUEST.headers.authorization
+            - pattern: $REQUEST.headers["x-api-key"]
+            - pattern: $REQUEST.headers["x-api-token"]
+          stopBy: end
+      - has:
+          any:
+            - pattern: process.env.API_SECRET
+            - pattern: process.env.API_TOKEN
+            - pattern: process.env.AUTH_TOKEN
+            - pattern: process.env.API_KEY
+          stopBy: end
+
+founderImpact: "An attacker who can repeatedly test the service may steal customer or administrator access without permission."
+
+causalWhy: "Ordinary string equality is not specified to run in constant time; an implementation may finish at the first differing character, making response timing correlate with how much of a secret prefix matched. Repeated measurements can expose information about the token. Node's timingSafeEqual compares equal-length byte sequences, so the fix must provide equal-length inputs and avoid secret-dependent early exits."
+
+prescribedFix:
+  before: |
+    if (req.headers.authorization !== process.env.API_SECRET) {
+      throw new UnauthorizedError();
+    }
+  after: |
+    import { createHash, timingSafeEqual } from "node:crypto";
+
+    const providedToken = req.headers.authorization;
+    const expectedToken = process.env.API_SECRET;
+    const authorized =
+      typeof providedToken === "string" &&
+      typeof expectedToken === "string" &&
+      expectedToken.length > 0 &&
+      timingSafeEqual(
+        createHash("sha256").update(providedToken, "utf8").digest(),
+        createHash("sha256").update(expectedToken, "utf8").digest(),
+      );
+
+    if (!authorized) {
+      throw new UnauthorizedError();
+    }
+
+guardrails:
+  prohibitedModifications:
+    - "Do not alter the route signature or authorization failure contract."
+    - "Do not treat a missing or empty expected secret as valid."
+    - "Do not compare the secret using ordinary equality after adding the constant-time comparison."
+    - "Do not rewrite unrelated authentication or logging logic."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: "Run npm test with cases for a correct token, incorrect tokens sharing different prefix lengths, missing headers, and an unset secret; assert only the correct configured token is accepted."

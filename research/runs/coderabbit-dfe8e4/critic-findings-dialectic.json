@@ -1,0 +1,9 @@
+{
+  "findings": [
+    {
+      "title": "Risk of code monoculture",
+      "status": "addressed",
+      "severity": "high"
+    }
+  ]
+}

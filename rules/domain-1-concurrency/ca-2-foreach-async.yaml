@@ -1,0 +1,241 @@
+id: ca-2-foreach-async
+language: typescript
+category: FATAL_CRASH
+severity: HIGH
+markerTokens:
+- forEach
+- .map
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern:
+          context: $COLLECTION.forEach(async ($$$ARGS) => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.forEach(async $ARG => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.forEach(async function ($$$ARGS) { $$$BODY });
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.forEach(async ($$$ARGS) => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.forEach(async $ARG => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.forEach(async function ($$$ARGS) { $$$BODY });
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.map(async ($$$ARGS) => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.map(async $ARG => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.map(async function ($$$ARGS) { $$$BODY });
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.map(async ($$$ARGS) => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.map(async $ARG => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.map(async function ($$$ARGS) { $$$BODY });
+          selector: expression_statement
+    - has:
+        all:
+        - any:
+          - pattern: async ($$$ARGS) => $$$BODY
+          - pattern: async $ARG => $$$BODY
+          - pattern: async function ($$$ARGS) { $$$BODY }
+        - any:
+          - has:
+              any:
+              - kind: await_expression
+              - kind: throw_statement
+              stopBy:
+                any:
+                - kind: arrow_function
+                - kind: function_expression
+                - kind: function_declaration
+                - kind: method_definition
+          - all:
+            - any:
+              - pattern: async ($$$PARAMS) => $FN($$$CALL_ARGS)
+              - pattern: async $PARAM => $FN($$$CALL_ARGS)
+              - pattern: async ($$$PARAMS) => { return $FN($$$CALL_ARGS); }
+              - pattern: async $PARAM => { return $FN($$$CALL_ARGS); }
+              - pattern: async function ($$$PARAMS) { return $FN($$$CALL_ARGS); }
+            - inside:
+                kind: program
+                has:
+                  pattern: async function $FN($$$FN_PARAMS) { $$$FN_BODY }
+                  stopBy: end
+                stopBy: end
+        - not:
+            has:
+              kind: catch_clause
+              stopBy: end
+        stopBy:
+          any:
+          - kind: arrow_function
+          - kind: function_expression
+          - kind: function_declaration
+          - kind: method_definition
+founderImpact: Customers may receive incomplete orders while the business loses sales
+  and pays for refunds.
+causalWhy: forEach invokes its callback without awaiting the Promise returned by an
+  async callback, while map returns an array of Promises that is ineffective if discarded
+  or directly awaited; the caller can continue before the work settles, and a rejected
+  callback Promise is unhandled. With Node's default unhandled-rejection behavior,
+  that rejection can become an uncaught exception and terminate the process.
+prescribedFix:
+  before: "items.forEach(async (item) => {\n  await processItem(item);\n});\n"
+  after: "await Promise.all(items.map(async (item) => {\n  await processItem(item);\n\
+    }));\n"
+guardrails:
+  prohibitedModifications:
+  - Do not alter the function signature or caller contract.
+  - Do not suppress callback failures with an empty catch.
+  - Do not rewrite unrelated loops or surrounding error handling.
+  - If the operations must run sequentially, use an awaited for...of loop instead
+    of Promise.all.
+  - Confirm the receiver has native Array iterator semantics and the callback can
+    reject without an internal rejection boundary before publishing a crash diagnostic.
+  - 'Do not claim detached calls always crash: Node rejection policy, browser behavior,
+    and callback rejection differ.'
+  - This rule covers direct inline async callbacks in discarded or directly awaited
+    expression statements; named callbacks, aliases, result-storage flows, and shadowed
+    methods need separate verification.
+  - The callback must contain an await or throw, or directly return a call to a same-file
+    async declaration; callbacks containing a catch clause are conservatively excluded,
+    including partially caught or still-rethrowing cases that need separate semantic
+    review.
+  scope: SURGICAL_BLOCK_REPLACE
+  verificationDirective: Run npm test with regression cases for discarded forEach
+    and map Promises; assert the caller waits for completion and observes a rejected
+    callback instead of leaving it unhandled.
+---
+id: ca-2-foreach-async-javascript
+language: javascript
+category: FATAL_CRASH
+severity: HIGH
+markerTokens:
+- forEach
+- .map
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern:
+          context: $COLLECTION.forEach(async ($$$ARGS) => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.forEach(async $ARG => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.forEach(async function ($$$ARGS) { $$$BODY });
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.forEach(async ($$$ARGS) => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.forEach(async $ARG => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.forEach(async function ($$$ARGS) { $$$BODY });
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.map(async ($$$ARGS) => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.map(async $ARG => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: $COLLECTION.map(async function ($$$ARGS) { $$$BODY });
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.map(async ($$$ARGS) => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.map(async $ARG => $$$BODY);
+          selector: expression_statement
+      - pattern:
+          context: await $COLLECTION.map(async function ($$$ARGS) { $$$BODY });
+          selector: expression_statement
+    - has:
+        all:
+        - any:
+          - pattern: async ($$$ARGS) => $$$BODY
+          - pattern: async $ARG => $$$BODY
+          - pattern: async function ($$$ARGS) { $$$BODY }
+        - any:
+          - has:
+              any:
+              - kind: await_expression
+              - kind: throw_statement
+              stopBy:
+                any:
+                - kind: arrow_function
+                - kind: function_expression
+                - kind: function_declaration
+                - kind: method_definition
+          - all:
+            - any:
+              - pattern: async ($$$PARAMS) => $FN($$$CALL_ARGS)
+              - pattern: async $PARAM => $FN($$$CALL_ARGS)
+              - pattern: async ($$$PARAMS) => { return $FN($$$CALL_ARGS); }
+              - pattern: async $PARAM => { return $FN($$$CALL_ARGS); }
+              - pattern: async function ($$$PARAMS) { return $FN($$$CALL_ARGS); }
+            - inside:
+                kind: program
+                has:
+                  pattern: async function $FN($$$FN_PARAMS) { $$$FN_BODY }
+                  stopBy: end
+                stopBy: end
+        - not:
+            has:
+              kind: catch_clause
+              stopBy: end
+        stopBy:
+          any:
+          - kind: arrow_function
+          - kind: function_expression
+          - kind: function_declaration
+          - kind: method_definition
+founderImpact: Customers may receive incomplete orders while the business loses sales
+  and pays for refunds.
+causalWhy: forEach invokes its callback without awaiting the Promise returned by an
+  async callback, while map returns an array of Promises that is ineffective if discarded
+  or directly awaited; the caller can continue before the work settles, and a rejected
+  callback Promise is unhandled. With Node's default unhandled-rejection behavior,
+  that rejection can become an uncaught exception and terminate the process.
+prescribedFix:
+  before: "items.forEach(async (item) => {\n  await processItem(item);\n});\n"
+  after: "await Promise.all(items.map(async (item) => {\n  await processItem(item);\n\
+    }));\n"
+guardrails:
+  prohibitedModifications:
+  - Do not alter the function signature or caller contract.
+  - Do not suppress callback failures with an empty catch.
+  - Do not rewrite unrelated loops or surrounding error handling.
+  - If the operations must run sequentially, use an awaited for...of loop instead
+    of Promise.all.
+  - Confirm the receiver has native Array iterator semantics and the callback can
+    reject without an internal rejection boundary before publishing a crash diagnostic.
+  - 'Do not claim detached calls always crash: Node rejection policy, browser behavior,
+    and callback rejection differ.'
+  - This rule covers direct inline async callbacks in discarded or directly awaited
+    expression statements; named callbacks, aliases, result-storage flows, and shadowed
+    methods need separate verification.
+  - The callback must contain an await or throw, or directly return a call to a same-file
+    async declaration; callbacks containing a catch clause are conservatively excluded,
+    including partially caught or still-rethrowing cases that need separate semantic
+    review.
+  scope: SURGICAL_BLOCK_REPLACE
+  verificationDirective: Run npm test with regression cases for discarded forEach
+    and map Promises; assert the caller waits for completion and observes a rejected
+    callback instead of leaving it unhandled.

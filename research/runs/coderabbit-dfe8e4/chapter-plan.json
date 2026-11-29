@@ -1,0 +1,85 @@
+{
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": "The Great Asymmetry: Peer Code Review Breakdown & PR Fatigue",
+      "atomic_items": [
+        "What specific breakdown in traditional peer code reviews and PR fatigue created the market demand for CodeRabbit?",
+        "What real-world dev problems does it solve?",
+        "The 10x code generation vs 1x human review asymmetry",
+        "The cognitive cost of AI-generated diffs and reviewer burnout",
+        "Empirical code review velocity benchmarks and review queue stalling"
+      ],
+      "rationale": "Investigates the macro shift in SDLC and the psychological/operational breakdown of human code review.",
+      "depends_on": []
+    },
+    {
+      "id": "ch2",
+      "title": "Technical Moat & Architecture: Deep AST, Ephemeral Sandboxes & Multi-Agent Verification Pipeline",
+      "atomic_items": [
+        "What is their technical secret sauce?",
+        "How do their AST-grep parser, context graph, multi-agent sandbox, and AI slop detection differ technically from generic LLM wrappers?",
+        "Google Cloud Run ephemeral container orchestration and full repository cloning",
+        "Tree-sitter and ast-grep structural AST pattern-matching pipeline",
+        "The 'Map-Hunt-Verify' multi-agent verification loop and reachability analysis",
+        "AI Slop detection heuristics, prompt caching, and multi-model routing (Claude 3.5 Sonnet + o3)"
+      ],
+      "rationale": "Deep technical dissection of CodeRabbit's internal engineering architecture, parsing pipeline, and verification loops.",
+      "depends_on": ["ch1"]
+    },
+    {
+      "id": "ch3",
+      "title": "Willingness to Pay & Monetization Economics: Unit Economics, Pricing Strategy & Hard Enterprise ROI",
+      "atomic_items": [
+        "Why do companies and engineering leaders actually pay their subscription ($15-$30/dev/mo)?",
+        "What is the proven ROI (review cycle speedup, defect reduction, engineering hours saved)?",
+        "Pricing tier breakdown (Open Source free, Essentials $24/mo, Team $48/mo, Enterprise)",
+        "Hard quantitative ROI models: Senior developer hourly cost vs PR turnaround compression",
+        "Enterprise case study metrics: NVIDIA, Swiggy (70% speedup), Clerk (40% speedup), Trivago, TaskRabbit"
+      ],
+      "rationale": "Analyzes the buyer persona, willingness-to-pay dynamics, pricing tiers, and verifiable ROI calculations.",
+      "depends_on": ["ch1", "ch2"]
+    },
+    {
+      "id": "ch4",
+      "title": "Competitive Dynamics: CodeRabbit vs GitHub Copilot, Cursor, SonarQube & Sourcery",
+      "atomic_items": [
+        "Why do teams choose CodeRabbit over GitHub Copilot PR reviews, Cursor, SonarQube, and Sourcery?",
+        "Where does it win and where does it face pushback?",
+        "CodeRabbit vs GitHub Copilot (diff-level vs whole-repo AST & multi-platform support)",
+        "CodeRabbit vs Cursor / Claude Code (authoring vs auditing boundary)",
+        "CodeRabbit vs SonarQube / Semgrep / Snyk (static AST rules vs dynamic agentic reasoning)",
+        "CodeRabbit vs Sourcery / Qodo (specialization, PR triage, UX)"
+      ],
+      "rationale": "Evaluates head-to-head competitive positioning, feature matrices, vendor lock-in, and architectural trade-offs.",
+      "depends_on": ["ch2"]
+    },
+    {
+      "id": "ch5",
+      "title": "The Virality Flywheel & Growth Engine: Open-Source Billboards, PLG Economics & Developer Advocacy",
+      "atomic_items": [
+        "What drove their explosive growth across GitHub? (Open-source free tier, viral PR summaries, developer advocacy, word of mouth)",
+        "The open-source 'free billboard' strategy across Bun, TanStack, etc.",
+        "Zero-config GitHub App onboarding and product-led bottoms-up adoption",
+        "PR summary formats, sequence diagrams, and viral UX artifacts (poems, summaries)",
+        "Capitalization velocity: $231M raised, Series A to Series C unicorn valuation at $1.5B"
+      ],
+      "rationale": "Deconstructs the distribution strategy, viral GitHub PR loops, developer bottom-up growth, and venture trajectory.",
+      "depends_on": ["ch3"]
+    },
+    {
+      "id": "ch6",
+      "title": "Developer Pushback, Blindspots & Criticisms: Reddit, Hacker News & Mitigation",
+      "atomic_items": [
+        "What do skeptical developers and Reddit/Hacker News communities complain about (hallucinated comments, notification noise, review laziness)?",
+        "How does CodeRabbit address these?",
+        "The '75% noise, 10% gold' sentiment and notification fatigue",
+        "The hazard of developer review laziness and rubber-stamping AI reviews",
+        "Hallucinations in complex business logic and architectural boundaries",
+        "Mitigation playbooks: Review profiles (quiet/chill/assertive), .coderabbit.yaml path rules, and linter deduplication"
+      ],
+      "rationale": "Rigorous adversarial investigation of practitioner skepticism, failure modes, Reddit/HN community backlash, and mitigation strategies.",
+      "depends_on": ["ch2", "ch4"]
+    }
+  ]
+}

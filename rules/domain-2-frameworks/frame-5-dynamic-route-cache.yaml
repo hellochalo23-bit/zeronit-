@@ -1,0 +1,1269 @@
+id: frame-5-dynamic-route-cache-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+  - GET
+  - s-maxage
+  - cookies
+  - headers
+  - Response.json
+  - new Response
+  - new NextResponse
+matcher:
+  rule:
+    any:
+      - all:
+          - &id025
+            all:
+              - any:
+                  - pattern: Response.json($PAYLOAD, $OPTIONS)
+                  - pattern: new Response($PAYLOAD, $OPTIONS)
+                  - all:
+                      - any:
+                          - pattern: $RESPONSE.json($PAYLOAD, $OPTIONS)
+                          - pattern: new $RESPONSE($PAYLOAD, $OPTIONS)
+                      - inside:
+                          all:
+                            - kind: program
+                            - has:
+                                all:
+                                  - kind: import_statement
+                                  - has:
+                                      all:
+                                        - kind: string
+                                        - regex: ^(?:"next/server"|'next/server')$
+                                      field: source
+                                  - has:
+                                      all:
+                                        - kind: import_clause
+                                        - has:
+                                            all:
+                                              - kind: import_specifier
+                                              - has:
+                                                  all:
+                                                    - kind: identifier
+                                                    - regex: ^NextResponse$
+                                                  field: name
+                                              - any:
+                                                  - has:
+                                                      pattern: $RESPONSE
+                                                      field: alias
+                                                  - all:
+                                                      - not:
+                                                          has:
+                                                            kind: identifier
+                                                            field: alias
+                                                      - has:
+                                                          pattern: $RESPONSE
+                                                          field: name
+                                            stopBy: end
+                          stopBy: end
+              - any:
+                  - has:
+                      all:
+                        - &id005
+                          kind: arguments
+                        - has:
+                            all:
+                              - &id006
+                                nthChild:
+                                  position: 2
+                                  ofRule:
+                                    not:
+                                      kind: comment
+                              - all:
+                                  - kind: object
+                                  - has:
+                                      all:
+                                        - &id002
+                                          kind: pair
+                                        - &id003
+                                          has:
+                                            any:
+                                              - all:
+                                                  - kind: string
+                                                  - regex: ^(?:"headers"|'headers')$
+                                              - all:
+                                                  - kind: property_identifier
+                                                  - regex: ^headers$
+                                            field: key
+                                        - has:
+                                            all: &id010
+                                              - kind: object
+                                              - has:
+                                                  all:
+                                                    - kind: pair
+                                                    - has:
+                                                        any:
+                                                          - all:
+                                                              - kind: string
+                                                              - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                          - all:
+                                                              - kind: property_identifier
+                                                              - regex: ^(?i:cache-control)$
+                                                        field: key
+                                                    - has:
+                                                        all:
+                                                          - kind: string
+                                                          - has:
+                                                              all:
+                                                                - kind: string_fragment
+                                                                - all:
+                                                                    - regex: (?i)(?:^|,)\s*s-maxage\s*=\s*[1-9][0-9]*\s*(?:,|$)
+                                                                    - not:
+                                                                        regex: (?i)(?:^|,)\s*(?:private|no-store|no-cache)\s*(?:[,=]|$)
+                                                        field: value
+                                              - not:
+                                                  has:
+                                                    all:
+                                                      - &id001
+                                                        all:
+                                                          - kind: pair
+                                                          - has:
+                                                              any:
+                                                                - all:
+                                                                    - kind: string
+                                                                    - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                                - all:
+                                                                    - kind: property_identifier
+                                                                    - regex: ^(?i:cache-control)$
+                                                              field: key
+                                                          - has:
+                                                              regex: .
+                                                              field: value
+                                                      - nthChild:
+                                                          position: 2
+                                                          ofRule: *id001
+                                              - not:
+                                                  has:
+                                                    all:
+                                                      - kind: pair
+                                                      - has:
+                                                          any:
+                                                            - all:
+                                                                - kind: string
+                                                                - regex: ^(?:"(?i:vary)"|'(?i:vary)')$
+                                                            - all:
+                                                                - kind: property_identifier
+                                                                - regex: ^(?i:vary)$
+                                                          field: key
+                                                      - has:
+                                                          any:
+                                                            - not:
+                                                                kind: string
+                                                            - all:
+                                                                - kind: string
+                                                                - has:
+                                                                    all:
+                                                                      - kind: string_fragment
+                                                                      - regex: (?i)(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)
+                                                          field: value
+                                              - not:
+                                                  has:
+                                                    any:
+                                                      - kind: spread_element
+                                                      - all:
+                                                          - kind: pair
+                                                          - has:
+                                                              kind: computed_property_name
+                                                              field: key
+                                            field: value
+                                  - not:
+                                      has:
+                                        any: &id007
+                                          - kind: spread_element
+                                          - all:
+                                              - kind: pair
+                                              - has:
+                                                  kind: computed_property_name
+                                                  field: key
+                                          - all:
+                                              - &id004
+                                                any:
+                                                  - all:
+                                                      - *id002
+                                                      - *id003
+                                                  - all:
+                                                      - kind: shorthand_property_identifier
+                                                      - regex: ^headers$
+                                              - nthChild:
+                                                  position: 2
+                                                  ofRule: *id004
+                      field: arguments
+                  - all:
+                      - &id012
+                        has:
+                          all:
+                            - *id005
+                            - has:
+                                all:
+                                  - *id006
+                                  - all:
+                                      - kind: object
+                                      - has:
+                                          any:
+                                            - all:
+                                                - *id002
+                                                - *id003
+                                                - has:
+                                                    all: &id008
+                                                      - kind: identifier
+                                                      - pattern: $CACHE_HEADERS
+                                                    field: value
+                                            - all:
+                                                - kind: shorthand_property_identifier
+                                                - pattern: $CACHE_HEADERS
+                                                - regex: ^headers$
+                                      - not:
+                                          has:
+                                            any: *id007
+                            - not:
+                                has:
+                                  all:
+                                    - &id022
+                                      nthChild:
+                                        position: 1
+                                        ofRule:
+                                          not:
+                                            kind: comment
+                                    - any:
+                                        - &id009
+                                          all: *id008
+                                        - &id011
+                                          has:
+                                            any:
+                                              - *id009
+                                              - all:
+                                                  - kind: shorthand_property_identifier
+                                                  - pattern: $CACHE_HEADERS
+                                            stopBy: end
+                          field: arguments
+                      - inside:
+                          all:
+                            - kind: return_statement
+                            - follows:
+                                all: &id014
+                                  - &id016
+                                    kind: lexical_declaration
+                                  - &id017
+                                    regex: ^const\b
+                                  - has:
+                                      all:
+                                        - &id018
+                                          kind: variable_declarator
+                                        - &id019
+                                          has:
+                                            all: *id008
+                                            field: name
+                                        - has:
+                                            all: *id010
+                                            field: value
+                                stopBy: *id011
+                  - all:
+                      - *id012
+                      - inside:
+                          all:
+                            - kind: return_statement
+                            - follows:
+                                all:
+                                  - kind: if_statement
+                                  - not:
+                                      has:
+                                        kind: else_clause
+                                        field: alternative
+                                  - has:
+                                      all:
+                                        - kind: parenthesized_expression
+                                        - has:
+                                            all:
+                                              - any:
+                                                  - pattern: request.headers.get($HEADER)
+                                                  - pattern: req.headers.get($HEADER)
+                                              - has:
+                                                  all:
+                                                    - kind: arguments
+                                                    - has:
+                                                        kind: string
+                                                  field: arguments
+                                      field: condition
+                                  - has:
+                                      any:
+                                        - all: &id013
+                                            - kind: expression_statement
+                                            - has:
+                                                all:
+                                                  - pattern: $HEADER_TARGET = $PRIVATE_VALUE
+                                                  - has:
+                                                      all:
+                                                        - kind: subscript_expression
+                                                        - &id015
+                                                          has:
+                                                            all: *id008
+                                                            field: object
+                                                        - has:
+                                                            all:
+                                                              - kind: string
+                                                              - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                            field: index
+                                                      field: left
+                                                  - has:
+                                                      kind: string
+                                                      field: right
+                                        - all:
+                                            - kind: statement_block
+                                            - has:
+                                                all: *id013
+                                            - not:
+                                                has:
+                                                  nthChild:
+                                                    position: 2
+                                                    ofRule:
+                                                      not:
+                                                        kind: comment
+                                      field: consequence
+                                  - follows:
+                                      all: *id014
+                                      stopBy: *id011
+                                stopBy: *id011
+                  - all:
+                      - *id012
+                      - inside:
+                          all:
+                            - kind: return_statement
+                            - follows:
+                                all:
+                                  - kind: expression_statement
+                                  - has:
+                                      all:
+                                        - pattern: $HEADER_TARGET = $HEADER_VALUE
+                                        - has:
+                                            all:
+                                              - kind: subscript_expression
+                                              - *id015
+                                              - has:
+                                                  all:
+                                                    - kind: string
+                                                    - has:
+                                                        pattern: &id020
+                                                          context: '"$CACHE_KEY"'
+                                                          selector: string_fragment
+                                                    - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                  field: index
+                                            field: left
+                                        - has:
+                                            all:
+                                              - kind: string
+                                              - has:
+                                                  all:
+                                                    - kind: string_fragment
+                                                    - all:
+                                                        - regex: (?i)(?:^|,)\s*s-maxage\s*=\s*[1-9][0-9]*\s*(?:,|$)
+                                                        - not:
+                                                            regex: (?i)(?:^|,)\s*(?:private|no-store|no-cache)\s*(?:[,=]|$)
+                                            field: right
+                                  - follows:
+                                      all:
+                                        - *id016
+                                        - *id017
+                                        - has:
+                                            all:
+                                              - *id018
+                                              - *id019
+                                              - has:
+                                                  all:
+                                                    - kind: object
+                                                    - has:
+                                                        all:
+                                                          - kind: pair
+                                                          - has:
+                                                              field: key
+                                                              all:
+                                                                - kind: string
+                                                                - has:
+                                                                    pattern: *id020
+                                                                - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                          - has:
+                                                              kind: string
+                                                              field: value
+                                                    - not:
+                                                        has:
+                                                          all:
+                                                            - &id021
+                                                              all:
+                                                                - kind: pair
+                                                                - has:
+                                                                    any:
+                                                                      - all:
+                                                                          - kind: string
+                                                                          - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                                      - all:
+                                                                          - kind: property_identifier
+                                                                          - regex: ^(?i:cache-control)$
+                                                                    field: key
+                                                                - has:
+                                                                    regex: .
+                                                                    field: value
+                                                            - nthChild:
+                                                                position: 2
+                                                                ofRule: *id021
+                                                    - not:
+                                                        has:
+                                                          all:
+                                                            - kind: pair
+                                                            - has:
+                                                                any:
+                                                                  - all:
+                                                                      - kind: string
+                                                                      - regex: ^(?:"(?i:vary)"|'(?i:vary)')$
+                                                                  - all:
+                                                                      - kind: property_identifier
+                                                                      - regex: ^(?i:vary)$
+                                                                field: key
+                                                            - has:
+                                                                any:
+                                                                  - not:
+                                                                      kind: string
+                                                                  - all:
+                                                                      - kind: string
+                                                                      - has:
+                                                                          all:
+                                                                            - kind: string_fragment
+                                                                            - regex: (?i)(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)
+                                                                field: value
+                                                    - not:
+                                                        has:
+                                                          any:
+                                                            - kind: spread_element
+                                                            - all:
+                                                                - kind: pair
+                                                                - has:
+                                                                    kind: computed_property_name
+                                                                    field: key
+                                                  field: value
+                                      stopBy: *id011
+                                stopBy: *id011
+          - has:
+              all:
+                - kind: arguments
+                - has:
+                    all:
+                      - *id022
+                      - any:
+                          - &id027
+                            any: &id023
+                              - pattern: cookies()
+                              - pattern: headers()
+                              - all:
+                                  - any:
+                                      - pattern: $REQUEST.cookies
+                                      - pattern: $REQUEST.headers
+                                  - has:
+                                      all:
+                                        - kind: identifier
+                                        - regex: ^(?:req|request)$
+                                      field: object
+                          - has:
+                              any: *id023
+                              stopBy: &id024
+                                any:
+                                  - kind: function_declaration
+                                  - kind: function_expression
+                                  - kind: arrow_function
+                                  - kind: generator_function
+                                  - kind: generator_function_declaration
+                                  - kind: method_definition
+                                  - kind: class_static_block
+                                  - kind: class_body
+              field: arguments
+          - inside:
+              all:
+                - kind: return_statement
+                - &id026
+                  inside:
+                    all:
+                      - kind: statement_block
+                      - inside:
+                          all:
+                            - kind: function_declaration
+                            - regex: ^async\b
+                            - has:
+                                all:
+                                  - kind: identifier
+                                  - regex: ^GET$
+                                field: name
+                            - inside:
+                                all:
+                                  - kind: export_statement
+                                  - inside:
+                                      all:
+                                        - kind: program
+                                        - has:
+                                            all:
+                                              - kind: import_statement
+                                              - has:
+                                                  all:
+                                                    - kind: string
+                                                    - regex: ^(?:"next/(?:headers|server)"|'next/(?:headers|server)')$
+                                                  field: source
+                          field: body
+              stopBy: *id024
+      - all:
+          - all:
+              - any:
+                  - kind: identifier
+                  - kind: shorthand_property_identifier
+              - pattern: $FLOW
+          - inside:
+              all:
+                - nthChild:
+                    position: 1
+                    ofRule:
+                      not:
+                        kind: comment
+                - inside:
+                    all:
+                      - kind: arguments
+                      - inside:
+                          all:
+                            - *id025
+                            - inside:
+                                all:
+                                  - kind: return_statement
+                                  - *id026
+                                  - follows:
+                                      any:
+                                        - all:
+                                            - all:
+                                                - kind: lexical_declaration
+                                                - regex: ^const\b
+                                                - has:
+                                                    all:
+                                                      - kind: variable_declarator
+                                                      - has:
+                                                          all:
+                                                            - kind: identifier
+                                                            - pattern: $FLOW
+                                                          field: name
+                                                      - has:
+                                                          any:
+                                                            - pattern: $STORE.get($HEADER_NAME)
+                                                            - pattern: $STORE?.get($HEADER_NAME)
+                                                          field: value
+                                            - follows:
+                                                all:
+                                                  - kind: lexical_declaration
+                                                  - regex: ^const\b
+                                                  - has:
+                                                      all:
+                                                        - kind: variable_declarator
+                                                        - has:
+                                                            all:
+                                                              - kind: identifier
+                                                              - pattern: $STORE
+                                                            field: name
+                                                        - has:
+                                                            any:
+                                                              - *id027
+                                                              - has:
+                                                                  any: *id023
+                                                                  stopBy: *id024
+                                                            field: value
+                                                stopBy: end
+                                        - all:
+                                            - kind: lexical_declaration
+                                            - regex: ^const\b
+                                            - has:
+                                                all:
+                                                  - kind: variable_declarator
+                                                  - has:
+                                                      all:
+                                                        - kind: identifier
+                                                        - pattern: $FLOW
+                                                      field: name
+                                                  - has:
+                                                      any:
+                                                        - *id027
+                                                        - has:
+                                                            any: *id023
+                                                            stopBy: *id024
+                                                      field: value
+                                      stopBy: end
+                                stopBy: *id024
+                          field: arguments
+              stopBy: *id024
+founderImpact: A shared HTTP cache can serve one account's personalized route response to another caller.
+causalWhy: A positive s-maxage explicitly enables shared freshness for this response. Request cookies or headers
+  used in the body do not partition a shared cache key on their own.
+prescribedFix:
+  before: |
+    import { cookies } from "next/headers";
+    import { getAccountSummary } from "@/lib/account";
+
+    export async function GET() {
+      return Response.json(
+        await getAccountSummary((await cookies()).get("session")?.value),
+        { headers: { "Cache-Control": "public, s-maxage=60" } },
+      );
+    }
+  after: |
+    import { cookies } from "next/headers";
+    import { getAccountSummary } from "@/lib/account";
+
+    export const dynamic = "force-dynamic";
+
+    export async function GET() {
+      return Response.json(
+        await getAccountSummary((await cookies()).get("session")?.value),
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+guardrails:
+  scope: 'Matches returned Response and imported NextResponse (including named aliases) in exported async GET.
+    Supports both .json calls and new expressions. Recognizes direct request reads and up to two preceding
+    same-block const bindings. Requires a literal positive s-maxage with no blocking cache directive. Vary
+    on Cookie or Authorization and Vary: * suppress a finding. Actual cache-key configuration, route placement,
+    and data sensitivity require review. Accepts a preceding same-block const headers object with a literal
+    policy and no intervening use of that object. Recognizes a same-block literal Cache-Control reassignment
+    and a single request-header conditional write without an else when the original shared policy remains reachable.
+    Other intervening uses of the headers binding stop the lookup.'
+  prohibitedModifications:
+    - Keep the action or route contract and unrelated behavior intact.
+    - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Send two distinct authenticated requests for the same URL through the intended shared
+    cache and confirm each receives only its own payload.
+---
+id: frame-5-dynamic-route-cache-javascript
+language: javascript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+  - GET
+  - s-maxage
+  - cookies
+  - headers
+  - Response.json
+  - new Response
+  - new NextResponse
+matcher:
+  rule:
+    any:
+      - all:
+          - &id025
+            all:
+              - any:
+                  - pattern: Response.json($PAYLOAD, $OPTIONS)
+                  - pattern: new Response($PAYLOAD, $OPTIONS)
+                  - all:
+                      - any:
+                          - pattern: $RESPONSE.json($PAYLOAD, $OPTIONS)
+                          - pattern: new $RESPONSE($PAYLOAD, $OPTIONS)
+                      - inside:
+                          all:
+                            - kind: program
+                            - has:
+                                all:
+                                  - kind: import_statement
+                                  - has:
+                                      all:
+                                        - kind: string
+                                        - regex: ^(?:"next/server"|'next/server')$
+                                      field: source
+                                  - has:
+                                      all:
+                                        - kind: import_clause
+                                        - has:
+                                            all:
+                                              - kind: import_specifier
+                                              - has:
+                                                  all:
+                                                    - kind: identifier
+                                                    - regex: ^NextResponse$
+                                                  field: name
+                                              - any:
+                                                  - has:
+                                                      pattern: $RESPONSE
+                                                      field: alias
+                                                  - all:
+                                                      - not:
+                                                          has:
+                                                            kind: identifier
+                                                            field: alias
+                                                      - has:
+                                                          pattern: $RESPONSE
+                                                          field: name
+                                            stopBy: end
+                          stopBy: end
+              - any:
+                  - has:
+                      all:
+                        - &id005
+                          kind: arguments
+                        - has:
+                            all:
+                              - &id006
+                                nthChild:
+                                  position: 2
+                                  ofRule:
+                                    not:
+                                      kind: comment
+                              - all:
+                                  - kind: object
+                                  - has:
+                                      all:
+                                        - &id002
+                                          kind: pair
+                                        - &id003
+                                          has:
+                                            any:
+                                              - all:
+                                                  - kind: string
+                                                  - regex: ^(?:"headers"|'headers')$
+                                              - all:
+                                                  - kind: property_identifier
+                                                  - regex: ^headers$
+                                            field: key
+                                        - has:
+                                            all: &id010
+                                              - kind: object
+                                              - has:
+                                                  all:
+                                                    - kind: pair
+                                                    - has:
+                                                        any:
+                                                          - all:
+                                                              - kind: string
+                                                              - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                          - all:
+                                                              - kind: property_identifier
+                                                              - regex: ^(?i:cache-control)$
+                                                        field: key
+                                                    - has:
+                                                        all:
+                                                          - kind: string
+                                                          - has:
+                                                              all:
+                                                                - kind: string_fragment
+                                                                - all:
+                                                                    - regex: (?i)(?:^|,)\s*s-maxage\s*=\s*[1-9][0-9]*\s*(?:,|$)
+                                                                    - not:
+                                                                        regex: (?i)(?:^|,)\s*(?:private|no-store|no-cache)\s*(?:[,=]|$)
+                                                        field: value
+                                              - not:
+                                                  has:
+                                                    all:
+                                                      - &id001
+                                                        all:
+                                                          - kind: pair
+                                                          - has:
+                                                              any:
+                                                                - all:
+                                                                    - kind: string
+                                                                    - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                                - all:
+                                                                    - kind: property_identifier
+                                                                    - regex: ^(?i:cache-control)$
+                                                              field: key
+                                                          - has:
+                                                              regex: .
+                                                              field: value
+                                                      - nthChild:
+                                                          position: 2
+                                                          ofRule: *id001
+                                              - not:
+                                                  has:
+                                                    all:
+                                                      - kind: pair
+                                                      - has:
+                                                          any:
+                                                            - all:
+                                                                - kind: string
+                                                                - regex: ^(?:"(?i:vary)"|'(?i:vary)')$
+                                                            - all:
+                                                                - kind: property_identifier
+                                                                - regex: ^(?i:vary)$
+                                                          field: key
+                                                      - has:
+                                                          any:
+                                                            - not:
+                                                                kind: string
+                                                            - all:
+                                                                - kind: string
+                                                                - has:
+                                                                    all:
+                                                                      - kind: string_fragment
+                                                                      - regex: (?i)(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)
+                                                          field: value
+                                              - not:
+                                                  has:
+                                                    any:
+                                                      - kind: spread_element
+                                                      - all:
+                                                          - kind: pair
+                                                          - has:
+                                                              kind: computed_property_name
+                                                              field: key
+                                            field: value
+                                  - not:
+                                      has:
+                                        any: &id007
+                                          - kind: spread_element
+                                          - all:
+                                              - kind: pair
+                                              - has:
+                                                  kind: computed_property_name
+                                                  field: key
+                                          - all:
+                                              - &id004
+                                                any:
+                                                  - all:
+                                                      - *id002
+                                                      - *id003
+                                                  - all:
+                                                      - kind: shorthand_property_identifier
+                                                      - regex: ^headers$
+                                              - nthChild:
+                                                  position: 2
+                                                  ofRule: *id004
+                      field: arguments
+                  - all:
+                      - &id012
+                        has:
+                          all:
+                            - *id005
+                            - has:
+                                all:
+                                  - *id006
+                                  - all:
+                                      - kind: object
+                                      - has:
+                                          any:
+                                            - all:
+                                                - *id002
+                                                - *id003
+                                                - has:
+                                                    all: &id008
+                                                      - kind: identifier
+                                                      - pattern: $CACHE_HEADERS
+                                                    field: value
+                                            - all:
+                                                - kind: shorthand_property_identifier
+                                                - pattern: $CACHE_HEADERS
+                                                - regex: ^headers$
+                                      - not:
+                                          has:
+                                            any: *id007
+                            - not:
+                                has:
+                                  all:
+                                    - &id022
+                                      nthChild:
+                                        position: 1
+                                        ofRule:
+                                          not:
+                                            kind: comment
+                                    - any:
+                                        - &id009
+                                          all: *id008
+                                        - &id011
+                                          has:
+                                            any:
+                                              - *id009
+                                              - all:
+                                                  - kind: shorthand_property_identifier
+                                                  - pattern: $CACHE_HEADERS
+                                            stopBy: end
+                          field: arguments
+                      - inside:
+                          all:
+                            - kind: return_statement
+                            - follows:
+                                all: &id014
+                                  - &id016
+                                    kind: lexical_declaration
+                                  - &id017
+                                    regex: ^const\b
+                                  - has:
+                                      all:
+                                        - &id018
+                                          kind: variable_declarator
+                                        - &id019
+                                          has:
+                                            all: *id008
+                                            field: name
+                                        - has:
+                                            all: *id010
+                                            field: value
+                                stopBy: *id011
+                  - all:
+                      - *id012
+                      - inside:
+                          all:
+                            - kind: return_statement
+                            - follows:
+                                all:
+                                  - kind: if_statement
+                                  - not:
+                                      has:
+                                        kind: else_clause
+                                        field: alternative
+                                  - has:
+                                      all:
+                                        - kind: parenthesized_expression
+                                        - has:
+                                            all:
+                                              - any:
+                                                  - pattern: request.headers.get($HEADER)
+                                                  - pattern: req.headers.get($HEADER)
+                                              - has:
+                                                  all:
+                                                    - kind: arguments
+                                                    - has:
+                                                        kind: string
+                                                  field: arguments
+                                      field: condition
+                                  - has:
+                                      any:
+                                        - all: &id013
+                                            - kind: expression_statement
+                                            - has:
+                                                all:
+                                                  - pattern: $HEADER_TARGET = $PRIVATE_VALUE
+                                                  - has:
+                                                      all:
+                                                        - kind: subscript_expression
+                                                        - &id015
+                                                          has:
+                                                            all: *id008
+                                                            field: object
+                                                        - has:
+                                                            all:
+                                                              - kind: string
+                                                              - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                            field: index
+                                                      field: left
+                                                  - has:
+                                                      kind: string
+                                                      field: right
+                                        - all:
+                                            - kind: statement_block
+                                            - has:
+                                                all: *id013
+                                            - not:
+                                                has:
+                                                  nthChild:
+                                                    position: 2
+                                                    ofRule:
+                                                      not:
+                                                        kind: comment
+                                      field: consequence
+                                  - follows:
+                                      all: *id014
+                                      stopBy: *id011
+                                stopBy: *id011
+                  - all:
+                      - *id012
+                      - inside:
+                          all:
+                            - kind: return_statement
+                            - follows:
+                                all:
+                                  - kind: expression_statement
+                                  - has:
+                                      all:
+                                        - pattern: $HEADER_TARGET = $HEADER_VALUE
+                                        - has:
+                                            all:
+                                              - kind: subscript_expression
+                                              - *id015
+                                              - has:
+                                                  all:
+                                                    - kind: string
+                                                    - has:
+                                                        pattern: &id020
+                                                          context: '"$CACHE_KEY"'
+                                                          selector: string_fragment
+                                                    - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                  field: index
+                                            field: left
+                                        - has:
+                                            all:
+                                              - kind: string
+                                              - has:
+                                                  all:
+                                                    - kind: string_fragment
+                                                    - all:
+                                                        - regex: (?i)(?:^|,)\s*s-maxage\s*=\s*[1-9][0-9]*\s*(?:,|$)
+                                                        - not:
+                                                            regex: (?i)(?:^|,)\s*(?:private|no-store|no-cache)\s*(?:[,=]|$)
+                                            field: right
+                                  - follows:
+                                      all:
+                                        - *id016
+                                        - *id017
+                                        - has:
+                                            all:
+                                              - *id018
+                                              - *id019
+                                              - has:
+                                                  all:
+                                                    - kind: object
+                                                    - has:
+                                                        all:
+                                                          - kind: pair
+                                                          - has:
+                                                              field: key
+                                                              all:
+                                                                - kind: string
+                                                                - has:
+                                                                    pattern: *id020
+                                                                - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                          - has:
+                                                              kind: string
+                                                              field: value
+                                                    - not:
+                                                        has:
+                                                          all:
+                                                            - &id021
+                                                              all:
+                                                                - kind: pair
+                                                                - has:
+                                                                    any:
+                                                                      - all:
+                                                                          - kind: string
+                                                                          - regex: ^(?:"(?i:cache-control)"|'(?i:cache-control)')$
+                                                                      - all:
+                                                                          - kind: property_identifier
+                                                                          - regex: ^(?i:cache-control)$
+                                                                    field: key
+                                                                - has:
+                                                                    regex: .
+                                                                    field: value
+                                                            - nthChild:
+                                                                position: 2
+                                                                ofRule: *id021
+                                                    - not:
+                                                        has:
+                                                          all:
+                                                            - kind: pair
+                                                            - has:
+                                                                any:
+                                                                  - all:
+                                                                      - kind: string
+                                                                      - regex: ^(?:"(?i:vary)"|'(?i:vary)')$
+                                                                  - all:
+                                                                      - kind: property_identifier
+                                                                      - regex: ^(?i:vary)$
+                                                                field: key
+                                                            - has:
+                                                                any:
+                                                                  - not:
+                                                                      kind: string
+                                                                  - all:
+                                                                      - kind: string
+                                                                      - has:
+                                                                          all:
+                                                                            - kind: string_fragment
+                                                                            - regex: (?i)(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)
+                                                                field: value
+                                                    - not:
+                                                        has:
+                                                          any:
+                                                            - kind: spread_element
+                                                            - all:
+                                                                - kind: pair
+                                                                - has:
+                                                                    kind: computed_property_name
+                                                                    field: key
+                                                  field: value
+                                      stopBy: *id011
+                                stopBy: *id011
+          - has:
+              all:
+                - kind: arguments
+                - has:
+                    all:
+                      - *id022
+                      - any:
+                          - &id027
+                            any: &id023
+                              - pattern: cookies()
+                              - pattern: headers()
+                              - all:
+                                  - any:
+                                      - pattern: $REQUEST.cookies
+                                      - pattern: $REQUEST.headers
+                                  - has:
+                                      all:
+                                        - kind: identifier
+                                        - regex: ^(?:req|request)$
+                                      field: object
+                          - has:
+                              any: *id023
+                              stopBy: &id024
+                                any:
+                                  - kind: function_declaration
+                                  - kind: function_expression
+                                  - kind: arrow_function
+                                  - kind: generator_function
+                                  - kind: generator_function_declaration
+                                  - kind: method_definition
+                                  - kind: class_static_block
+                                  - kind: class_body
+              field: arguments
+          - inside:
+              all:
+                - kind: return_statement
+                - &id026
+                  inside:
+                    all:
+                      - kind: statement_block
+                      - inside:
+                          all:
+                            - kind: function_declaration
+                            - regex: ^async\b
+                            - has:
+                                all:
+                                  - kind: identifier
+                                  - regex: ^GET$
+                                field: name
+                            - inside:
+                                all:
+                                  - kind: export_statement
+                                  - inside:
+                                      all:
+                                        - kind: program
+                                        - has:
+                                            all:
+                                              - kind: import_statement
+                                              - has:
+                                                  all:
+                                                    - kind: string
+                                                    - regex: ^(?:"next/(?:headers|server)"|'next/(?:headers|server)')$
+                                                  field: source
+                          field: body
+              stopBy: *id024
+      - all:
+          - all:
+              - any:
+                  - kind: identifier
+                  - kind: shorthand_property_identifier
+              - pattern: $FLOW
+          - inside:
+              all:
+                - nthChild:
+                    position: 1
+                    ofRule:
+                      not:
+                        kind: comment
+                - inside:
+                    all:
+                      - kind: arguments
+                      - inside:
+                          all:
+                            - *id025
+                            - inside:
+                                all:
+                                  - kind: return_statement
+                                  - *id026
+                                  - follows:
+                                      any:
+                                        - all:
+                                            - all:
+                                                - kind: lexical_declaration
+                                                - regex: ^const\b
+                                                - has:
+                                                    all:
+                                                      - kind: variable_declarator
+                                                      - has:
+                                                          all:
+                                                            - kind: identifier
+                                                            - pattern: $FLOW
+                                                          field: name
+                                                      - has:
+                                                          any:
+                                                            - pattern: $STORE.get($HEADER_NAME)
+                                                            - pattern: $STORE?.get($HEADER_NAME)
+                                                          field: value
+                                            - follows:
+                                                all:
+                                                  - kind: lexical_declaration
+                                                  - regex: ^const\b
+                                                  - has:
+                                                      all:
+                                                        - kind: variable_declarator
+                                                        - has:
+                                                            all:
+                                                              - kind: identifier
+                                                              - pattern: $STORE
+                                                            field: name
+                                                        - has:
+                                                            any:
+                                                              - *id027
+                                                              - has:
+                                                                  any: *id023
+                                                                  stopBy: *id024
+                                                            field: value
+                                                stopBy: end
+                                        - all:
+                                            - kind: lexical_declaration
+                                            - regex: ^const\b
+                                            - has:
+                                                all:
+                                                  - kind: variable_declarator
+                                                  - has:
+                                                      all:
+                                                        - kind: identifier
+                                                        - pattern: $FLOW
+                                                      field: name
+                                                  - has:
+                                                      any:
+                                                        - *id027
+                                                        - has:
+                                                            any: *id023
+                                                            stopBy: *id024
+                                                      field: value
+                                      stopBy: end
+                                stopBy: *id024
+                          field: arguments
+              stopBy: *id024
+founderImpact: A shared HTTP cache can serve one account's personalized route response to another caller.
+causalWhy: A positive s-maxage explicitly enables shared freshness for this response. Request cookies or headers
+  used in the body do not partition a shared cache key on their own.
+prescribedFix:
+  before: |
+    import { cookies } from "next/headers";
+    import { getAccountSummary } from "@/lib/account";
+
+    export async function GET() {
+      return Response.json(
+        await getAccountSummary((await cookies()).get("session")?.value),
+        { headers: { "Cache-Control": "public, s-maxage=60" } },
+      );
+    }
+  after: |
+    import { cookies } from "next/headers";
+    import { getAccountSummary } from "@/lib/account";
+
+    export const dynamic = "force-dynamic";
+
+    export async function GET() {
+      return Response.json(
+        await getAccountSummary((await cookies()).get("session")?.value),
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+guardrails:
+  scope: 'Matches returned Response and imported NextResponse (including named aliases) in exported async GET.
+    Supports both .json calls and new expressions. Recognizes direct request reads and up to two preceding
+    same-block const bindings. Requires a literal positive s-maxage with no blocking cache directive. Vary
+    on Cookie or Authorization and Vary: * suppress a finding. Actual cache-key configuration, route placement,
+    and data sensitivity require review. Accepts a preceding same-block const headers object with a literal
+    policy and no intervening use of that object. Recognizes a same-block literal Cache-Control reassignment
+    and a single request-header conditional write without an else when the original shared policy remains reachable.
+    Other intervening uses of the headers binding stop the lookup.'
+  prohibitedModifications:
+    - Keep the action or route contract and unrelated behavior intact.
+    - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Send two distinct authenticated requests for the same URL through the intended shared
+    cache and confirm each receives only its own payload.

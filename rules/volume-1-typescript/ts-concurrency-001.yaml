@@ -1,0 +1,50 @@
+# ZeroNit Master Error Book — Volume 1: TypeScript / Node.js
+# Rule: ts-concurrency-001
+id: "ts-concurrency-001"
+language: "typescript"
+category: "RACE_CONDITION"
+severity: "CRITICAL"
+
+markerTokens:
+  - "getBalance"
+  - "debitAccount"
+
+matcher:
+  rule:
+    all:
+      - pattern: "await $DB.debitAccount($ACCOUNT, $AMOUNT)"
+      - inside:
+          kind: "statement_block"
+          has:
+            pattern: "const $BALANCE = await $DB.getBalance($ACCOUNT)"
+            stopBy: end
+          stopBy: end
+      - not:
+          inside:
+            pattern: "await $DB.transaction(async ($TX) => { $$$BODY })"
+            stopBy: end
+
+founderImpact: "Two simultaneous withdrawals can spend the same funds twice, costing the business money and forcing customer refunds."
+
+causalWhy: "Two requests can interleave across the awaited database calls: each reads the same pre-debit balance, each passes the insufficient-funds check before either debit commits, and both debits then succeed, so their combined withdrawals can exceed the available funds."
+
+prescribedFix:
+  before: |
+    const balance = await db.getBalance(accountId);
+    if (balance < amount) throw new InsufficientFundsError();
+    await db.debitAccount(accountId, amount);
+  after: |
+    await db.transaction(async (tx) => {
+      const balance = await tx.getBalanceForUpdate(accountId);
+      if (balance < amount) throw new InsufficientFundsError();
+      await db.debitAccount(accountId, amount);
+    });
+
+guardrails:
+  prohibitedModifications:
+    - "Do not alter the function signature or caller contract."
+    - "Do not rewrite surrounding error handling, logging, or file structure."
+    - "Keep the balance read, funds check, and debit within this transaction."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: "Run npm test with a regression test that starts two concurrent withdrawals against a balance sufficient for only one; assert exactly one succeeds and the final balance is not negative."

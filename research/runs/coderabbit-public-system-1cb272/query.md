@@ -1,0 +1,1 @@
+Is there any documents or any kind of research of CodeRabbit that tells us how he built the whole system, how he managed? Anything you find in web or in other platforms, any research, any documents or anything?

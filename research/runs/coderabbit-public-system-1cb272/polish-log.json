@@ -1,0 +1,9 @@
+{
+  "applied": [
+    "Shortened the source-map introduction and early Action description.",
+    "Clarified Cloud Run instance concurrency and process isolation using the dated deployment article.",
+    "Tightened IDE, caching, launch and queue descriptions and removed repeated qualifications.",
+    "Bounded the ast-grep claim to an available review tool and preserved Codegraph implementation uncertainty."
+  ],
+  "escalations": []
+}

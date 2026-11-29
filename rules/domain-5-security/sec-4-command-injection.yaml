@@ -1,0 +1,190 @@
+id: sec-4-command-injection-python
+language: python
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- subprocess
+- os.system
+matcher:
+  rule:
+    any:
+    - all:
+      - any:
+        - pattern: subprocess.run($$$ARGS)
+        - pattern: subprocess.call($$$ARGS)
+        - pattern: subprocess.Popen($$$ARGS)
+        - pattern: subprocess.check_output($$$ARGS)
+        - pattern: subprocess.check_call($$$ARGS)
+      - has:
+          any:
+          - pattern:
+              context: f(shell=True)
+              selector: keyword_argument
+          stopBy: end
+    - pattern: os.system($$$ARGS)
+founderImpact: An attacker could execute commands on your server.
+causalWhy: Shell metacharacters in an attacker-controlled command string can run extra
+  commands.
+prescribedFix:
+  before: 'import subprocess, sys
+
+    user_input = "hello & echo RCE_PWNED"
+
+    result = subprocess.run(f"echo {user_input}", shell=True, capture_output=True,
+    text=True, check=True)
+
+    assert "RCE_PWNED" in result.stdout.splitlines(), result.stdout
+
+    print("FATAL_RCE_EXPLOITED", file=sys.stderr)
+
+    sys.exit(1)
+
+    '
+  after: 'import subprocess, sys
+
+    user_input = "hello & echo RCE_PWNED"
+
+    result = subprocess.run([sys.executable, "-c", "import sys; print(sys.argv[1])",
+    user_input], shell=False, capture_output=True, text=True, check=True)
+
+    assert result.stdout.strip() == user_input
+
+    print("argument passed literally without shell execution")
+
+    '
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate only: bindings, dataflow, reachability, validation, and
+    impact are not established; aliases and unsupported forms may be missed.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.
+---
+id: sec-4-command-injection-javascript
+language: javascript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- exec
+- execSync
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: child_process.exec($CMD)
+      - pattern: child_process.execSync($CMD)
+      - pattern: exec($CMD)
+      - pattern: execSync($CMD)
+      - pattern: promisify(exec)($CMD)
+      - pattern: child_process.exec($CMD, $$$OPTIONS)
+      - pattern: child_process.execSync($CMD, $$$OPTIONS)
+      - pattern: exec($CMD, $$$OPTIONS)
+      - pattern: execSync($CMD, $$$OPTIONS)
+      - pattern: promisify(exec)($CMD, $$$OPTIONS)
+    - has:
+        any:
+        - all:
+          - pattern: $CMD
+          - kind: identifier
+        - kind: template_substitution
+        - pattern: $LEFT + $RIGHT
+        stopBy: end
+founderImpact: An attacker could execute commands on your server.
+causalWhy: Shell metacharacters in an attacker-controlled command string can run extra
+  commands.
+prescribedFix:
+  before: 'import { exec } from "node:child_process";
+
+    import { promisify } from "node:util";
+
+    const input = "hello & echo RCE_PWNED";
+
+    const { stdout } = await promisify(exec)("echo " + input);
+
+    if (!stdout.split(/\r?\n/).includes("RCE_PWNED")) throw new Error("injection did
+    not execute: " + stdout);
+
+    console.error("FATAL_RCE_EXPLOITED"); process.exitCode = 1;
+
+    '
+  after: 'import { execFile } from "node:child_process";
+
+    import { promisify } from "node:util";
+
+    const input = "hello & echo RCE_PWNED";
+
+    const { stdout } = await promisify(execFile)(process.execPath, ["-e", "console.log(process.argv[1])",
+    input]);
+
+    if (stdout.trim() !== input) throw new Error("argument changed");
+
+    console.log("argument passed literally without shell execution");
+
+    '
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate only: bindings, dataflow, reachability, validation, and
+    impact are not established; aliases and unsupported forms may be missed.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.
+---
+id: sec-4-command-injection-ruby
+language: ruby
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- system
+- '`'
+matcher:
+  rule:
+    any:
+    - all:
+      - kind: subshell
+      - has:
+          any:
+          - kind: interpolation
+          stopBy: end
+    - all:
+      - any:
+        - pattern: system($$$ARGS)
+        - pattern: $OBJ.system($$$ARGS)
+      - has:
+          any:
+          - kind: interpolation
+          stopBy: end
+founderImpact: An attacker could execute commands on your server.
+causalWhy: Shell metacharacters in an attacker-controlled command string can run extra
+  commands.
+prescribedFix:
+  before: 'input = "hello & echo RCE_PWNED"
+
+    output = `echo #{input}`
+
+    raise "injection did not execute: #{output}" unless output.lines.map(&:strip).include?("RCE_PWNED")
+
+    warn "FATAL_RCE_EXPLOITED"
+
+    exit 1
+
+    '
+  after: 'require "rbconfig"
+
+    require "open3"
+
+    input = "hello & echo RCE_PWNED"
+
+    output, status = Open3.capture2(RbConfig.ruby, "-e", "puts ARGV[0]", input)
+
+    raise "literal argument failed" unless status.success? && output.strip == input
+
+    puts "argument passed literally without shell execution"
+
+    '
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate only: bindings, dataflow, reachability, validation, and
+    impact are not established; aliases and unsupported forms may be missed.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.

@@ -1,0 +1,212 @@
+# ZeroNit Master Error Book — Volume 1: TypeScript / Node.js
+# Rule: ts-error-009
+id: "ts-error-009"
+language: "typescript"
+category: "FATAL_CRASH"
+severity: "HIGH"
+
+markerTokens:
+  - "catch"
+  - "try"
+
+matcher:
+  rule:
+    all:
+    all:
+    - any:
+      - pattern:
+          context: try { $$$WORK } catch ($ERROR) {}
+          selector: catch_clause
+      - pattern:
+          context: try { $$$WORK } catch {}
+          selector: catch_clause
+      - pattern: $PROMISE.catch(($$$ARGS) => {})
+      - pattern: $PROMISE.catch($ERROR => {})
+      - pattern: $PROMISE.catch(async ($$$ARGS) => {})
+      - pattern: $PROMISE.catch(async $ERROR => {})
+      - pattern: $PROMISE.catch(function ($$$ARGS) {})
+      - pattern: $PROMISE.catch(async function ($$$ARGS) {})
+    - any:
+      - inside:
+          any:
+          - any:
+            - pattern: $PRISMA.$transaction(async ($$$PARAMS) => { $$$BODY })
+            - pattern: $PRISMA.$transaction(async function ($$$PARAMS) { $$$BODY })
+            - pattern: $PRISMA.$transaction(($$$PARAMS) => { $$$BODY })
+            - pattern: $PRISMA.$transaction(function ($$$PARAMS) { $$$BODY })
+            - pattern: $PRISMA.$transaction(async $PARAM => { $$$BODY })
+            - pattern: $DB.transaction(async ($$$PARAMS) => { $$$BODY })
+            - pattern: $DB.transaction(async function ($$$PARAMS) { $$$BODY })
+            - pattern: $DB.transaction(($$$PARAMS) => { $$$BODY })
+            - pattern: $DB.transaction(function ($$$PARAMS) { $$$BODY })
+            - pattern: $DB.transaction(async $PARAM => { $$$BODY })
+          - kind: function_declaration
+            has:
+              regex: (?i)(payment|charge|checkout|billing|settle|refund|mutate)
+              field: name
+              stopBy: neighbor
+          - kind: method_definition
+            has:
+              regex: (?i)(payment|charge|checkout|billing|settle|refund|mutate)
+              field: name
+              stopBy: neighbor
+          - kind: variable_declarator
+            all:
+            - has:
+                regex: (?i)(payment|charge|checkout|billing|settle|refund|mutate)
+                field: name
+                stopBy: neighbor
+            - has:
+                any:
+                - kind: arrow_function
+                - kind: function_expression
+                field: value
+                stopBy: neighbor
+          stopBy: end
+      - all:
+        - kind: catch_clause
+        - inside:
+            kind: try_statement
+            has:
+              has:
+                kind: await_expression
+                has:
+                  kind: call_expression
+                  has:
+                    any:
+                    - kind: identifier
+                      regex: ^(save|insert|update|delete|create|destroy|commit|send|dispatch|charge|settle)$
+                    - kind: member_expression
+                      has:
+                        kind: property_identifier
+                        regex: ^(save|insert|update|delete|create|destroy|commit|send|dispatch|charge|settle)$
+                        field: property
+                        stopBy: neighbor
+                    field: function
+                    stopBy: neighbor
+                  stopBy: neighbor
+                stopBy:
+                  any:
+                  - kind: function_declaration
+                  - kind: function_expression
+                  - kind: arrow_function
+                  - kind: method_definition
+                  - kind: generator_function
+                  - kind: generator_function_declaration
+              field: body
+              stopBy: neighbor
+            stopBy: neighbor
+      - kind: call_expression
+        has:
+          kind: member_expression
+          has:
+            kind: call_expression
+            has:
+              any:
+              - kind: identifier
+                regex: ^(save|insert|update|delete|create|destroy|commit|send|dispatch|charge|settle)$
+              - kind: member_expression
+                has:
+                  kind: property_identifier
+                  regex: ^(save|insert|update|delete|create|destroy|commit|send|dispatch|charge|settle)$
+                  field: property
+                  stopBy: neighbor
+              field: function
+              stopBy: neighbor
+            field: object
+            stopBy: neighbor
+          field: function
+          stopBy: neighbor
+    - not:
+        all:
+        - kind: catch_clause
+        - inside:
+            kind: try_statement
+            has:
+              all:
+              - pattern:
+                  selector: statement_block
+                  context: try { $PROBE; } catch {}
+              - has:
+                  kind: expression_statement
+                  has:
+                    all:
+                    - pattern: $PROBE
+                    - any:
+                      - pattern: fs.statSync($$$A)
+                      - pattern: fs.stat($$$A)
+                      - pattern: fs.readdirSync($$$A)
+                      - pattern: fs.readdir($$$A)
+                      - pattern: fs.promises.stat($$$A)
+                      - pattern: await fs.promises.stat($$$A)
+                      - pattern: await fs.stat($$$A)
+                      - pattern: await fs.readdir($$$A)
+                      - pattern: await fs.promises.readdir($$$A)
+                      - pattern: new URL($$$A)
+                      - pattern: new URL($$$A).hostname
+                      - pattern: JSON.parse($$$A)
+                      - pattern: cache.get($$$A)
+                      - pattern: await cache.get($$$A)
+                      - pattern: session.has($$$A)
+                    stopBy: neighbor
+                  stopBy: neighbor
+              field: body
+              stopBy: neighbor
+            stopBy: neighbor
+
+founderImpact: "Failed payments can look successful, leaving customers with incorrect orders and forcing manual refunds."
+
+causalWhy: >-
+  An empty catch clause discards the thrown completion and execution continues
+  after the try statement. A normal Promise rejection handler with an empty body
+  returns undefined, so its derived Promise fulfills with undefined instead of
+  propagating the rejection. In a managed transaction, suppressing a recoverable
+  application failure can let the callback resolve, allowing earlier writes to
+  commit when the transaction manager sees no remaining failure. In other critical
+  flows it can produce a false success or bypass required failure recovery.
+  Empty catches do not inherently cause a crash, corruption, or deadlock; the
+  catalog taxonomy is retained as requested, but critical impact needs evidence.
+
+prescribedFix:
+  before: |
+    await prisma.$transaction(async (tx) => {
+      try {
+        await recordPayment(tx, payment);
+      } catch (error) {}
+    });
+  after: |
+    await prisma.$transaction(async (tx) => {
+      try {
+        await recordPayment(tx, payment);
+      } catch (error) {
+        throw error;
+      }
+    });
+
+guardrails:
+  requiredInvariants:
+    - "Publish only after proving the swallowed error belongs to a critical async payment, transaction, or state-integrity path and can cause a concrete failure."
+    - "Resolve method identity before treating a method named catch as Promise.catch; exclude intentional best-effort cleanup, optional probes, and safe fallbacks."
+    - "Preserve the original failure and let the established caller or transaction boundary observe rejection; the Promise.catch equivalent is to remove the empty handler or rethrow from it."
+    - "Confirm managed rollback semantics for the installed transaction API; the template uses Prisma interactive transactions, not a raw node-postgres transaction."
+    - "For manually managed database transactions, retain or implement the actual rollback and release path; rethrowing alone is not a rollback."
+    - "A propagated error does not undo external payment side effects; preserve existing idempotency and compensation behavior."
+  prohibitedModifications:
+    - "Do not replace an empty catch with logging followed by false success."
+    - "Do not indiscriminately rethrow intentional noncritical recovery paths."
+    - "Do not add automatic payment retries, change public success/error contracts, or rewrite unrelated flow logic."
+    - "Do not bypass cleanup or replace the original error with an unrelated generic error."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: >-
+  Compile the extracted matcher with ast-grep 0.51.1 and test bound and unbound
+  empty catches plus arrow, async-arrow, and function rejection handlers. Test
+  comment-only bodies explicitly rather than assuming parser behavior. Verify
+  nonempty rethrows are excluded, and intentional best-effort empty handlers are
+  suppressed by semantic verification. Run npm test with injected failures in
+  the actual critical path. For the transaction template, write a row inside
+  recordPayment and then throw an application error; assert the transaction
+  rejects with that error, the row is rolled back, and no success response is
+  emitted. Exercise the Promise.catch variant and verify the caller observes
+  rejection. Confirm required cleanup still runs and payment side effects are
+  not duplicated.

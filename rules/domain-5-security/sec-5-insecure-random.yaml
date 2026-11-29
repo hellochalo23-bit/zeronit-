@@ -1,0 +1,132 @@
+id: sec-5-insecure-random-python
+language: python
+category: SECURITY_VULN
+severity: HIGH
+markerTokens:
+- random
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: random.$FUNC($$$ARGS)
+    - any:
+      - inside:
+          all:
+          - pattern: $NAME = $VALUE
+          - has:
+              all:
+              - pattern: $NAME
+              - kind: identifier
+              - regex: (?i)(token|nonce|password|reset_code|auth_code|otp|mfa|passcode|pin|salt|ticket|secret|api_key|session)
+              stopBy: end
+          stopBy: end
+      - inside:
+          any:
+          - pattern: "def generate_token($$$ARGS):\n    $$$BODY"
+          - pattern: "def authenticate($$$ARGS):\n    $$$BODY"
+          stopBy: end
+founderImpact: Predictable login tokens could let attackers access customer accounts.
+causalWhy: Python random is not a cryptographic generator and should not produce authentication
+  secrets.
+prescribedFix:
+  before: "import random, sys\ndef undo_right(value, shift):\n    result = value\n\
+    \    for _ in range(6): result = value ^ (result >> shift)\n    return result\n\
+    def undo_left(value, shift, mask):\n    result = value\n    for _ in range(6):\
+    \ result = value ^ ((result << shift) & mask)\n    return result & 0xffffffff\n\
+    def untemper(value):\n    value = undo_right(value, 18)\n    value = undo_left(value,\
+    \ 15, 0xefc60000)\n    value = undo_left(value, 7, 0x9d2c5680)\n    return undo_right(value,\
+    \ 11)\nvictim = random.Random()\nobserved = [victim.getrandbits(32) for _ in range(624)]\n\
+    attacker = random.Random()\nattacker.setstate((3, tuple(untemper(x) for x in observed)\
+    \ + (624,), None))\nalphabet = \"abcdefghijklmnopqrstuvwxyz0123456789\"\nactual\
+    \ = \"\".join(victim.choice(alphabet) for _ in range(20))\npredicted = \"\".join(attacker.choice(alphabet)\
+    \ for _ in range(20))\nassert predicted == actual\ntoken = random.choice(alphabet)\n\
+    assert token in alphabet\nprint(\"FATAL_PRNG_PREDICTED\", file=sys.stderr)\nsys.exit(1)\n"
+  after: 'import secrets
+
+    token = secrets.token_hex(32)
+
+    assert len(token) == 64 and all(c in "0123456789abcdef" for c in token)
+
+    print("generated 32-byte cryptographic token")
+
+    '
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: The regex is applied only to AST-captured assignment identifiers, with specific
+    auth-function alternatives. Identifier names do not establish security use; substring
+    collisions, unsupported aliases and unlisted names can produce false positives
+    or misses. The Node example demonstrates short-token dictionary recovery, not
+    PRNG state reconstruction.
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.
+---
+id: sec-5-insecure-random-typescript
+language: typescript
+category: SECURITY_VULN
+severity: HIGH
+markerTokens:
+- Math.random
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: Math.random()
+    - any:
+      - inside:
+          all:
+          - any:
+            - pattern: const $NAME = $VALUE
+            - pattern: 'const $NAME: $TYPE = $VALUE'
+            - pattern: let $NAME = $VALUE
+            - pattern: 'let $NAME: $TYPE = $VALUE'
+            - pattern: var $NAME = $VALUE
+            - pattern: 'var $NAME: $TYPE = $VALUE'
+          - has:
+              all:
+              - pattern: $NAME
+              - kind: identifier
+              - regex: (?i)(token|nonce|password|reset_code|auth_code|otp|mfa|passcode|pin|salt|ticket|secret|api_key|session)
+              stopBy: end
+          stopBy: end
+      - inside:
+          any:
+          - pattern: function generateInsecureToken($$$ARGS) { $$$BODY }
+          - pattern: function generateToken($$$ARGS) { $$$BODY }
+          - pattern: function authenticate($$$ARGS) { $$$BODY }
+          - pattern: 'function generateInsecureToken($$$ARGS): $TYPE { $$$BODY }'
+          stopBy: end
+founderImpact: Predictable login tokens could let attackers access customer accounts.
+causalWhy: Math.random is not a cryptographic generator and should not produce authentication
+  secrets.
+prescribedFix:
+  before: "import assert from \"node:assert/strict\";\n\n// Three base-36 characters\
+    \ yield only 46,656 possible tokens.\n// This is a bounded online guessing demonstration,\
+    \ not V8 state recovery.\nfunction generateInsecureToken(): string {\n  return\
+    \ (Math.random().toString(36).slice(2) + \"000\").slice(0, 3);\n}\nconst targetToken:\
+    \ string = generateInsecureToken();\nconst accepts = (candidate: string): boolean\
+    \ => candidate === targetToken;\nlet recoveredToken: string | null = null;\nlet\
+    \ attempts: number = 0;\nfor (let i = 0; i < 36 ** 3; i++) {\n  attempts = i +\
+    \ 1;\n  const candidate = i.toString(36).padStart(3, \"0\");\n  if (accepts(candidate))\
+    \ { recoveredToken = candidate; break; }\n}\nassert.strictEqual(recoveredToken,\
+    \ targetToken);\nconsole.log(\"TOKEN_RECOVERED attempts=\" + attempts);\nconsole.error(\"\
+    FATAL_PRNG_PREDICTED\");\nprocess.exitCode = 1;\n"
+  after: 'import { randomBytes } from "node:crypto";
+
+    const token: string = randomBytes(32).toString("hex");
+
+    if (!/^[0-9a-f]{64}$/.test(token)) throw new Error("incorrect token format");
+
+    console.log("generated 32-byte cryptographic token");
+
+    '
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: The regex is applied only to AST-captured assignment identifiers, with specific
+    auth-function alternatives. Identifier names do not establish security use; substring
+    collisions, unsupported aliases and unlisted names can produce false positives
+    or misses. The Node example demonstrates short-token dictionary recovery, not
+    PRNG state reconstruction.
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.

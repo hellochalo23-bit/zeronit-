@@ -1,0 +1,189 @@
+id: logic-2-python
+language: python
+category: RESOURCE_EXHAUSTION
+severity: HIGH
+markerToken: compile
+markerTokens:
+- compile
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: re.compile("^(a+)+$")
+        strictness: cst
+    - pattern:
+        context: re.compile(r"^(a+)+$")
+        strictness: cst
+    - pattern:
+        context: re.compile("^([a-zA-Z]+)*$")
+        strictness: cst
+    - pattern:
+        context: re.compile(r"^([a-zA-Z]+)*$")
+        strictness: cst
+    - pattern:
+        context: re.compile('^(a+)+$')
+        strictness: cst
+    - pattern:
+        context: re.compile(r'^(a+)+$')
+        strictness: cst
+    - pattern:
+        context: re.compile('^([a-zA-Z]+)*$')
+        strictness: cst
+    - pattern:
+        context: re.compile(r'^([a-zA-Z]+)*$')
+        strictness: cst
+founderImpact: A crafted request can occupy the worker and delay other customers.
+causalWhy: An anchored ambiguous nested repetition repeatedly partitions the same
+  characters before a failing suffix; the supported literals exhibit exponential backtracking
+  in the tested Python/Node engines.
+prescribedFix:
+  before: 'import re
+
+    re.compile("^(a+)+$").fullmatch("a"*30+"!")
+
+    '
+  after: 'import re
+
+    assert re.compile("^a+$").fullmatch("a"*30+"!") is None
+
+    '
+test_broken: 'import re
+
+  re.compile("^(a+)+$").fullmatch("a"*30+"!")
+
+  '
+test_clean: 'import re
+
+  assert re.compile("^a+$").fullmatch("a"*30+"!") is None
+
+  '
+guardrails:
+  scope: 'Finite literal shapes only: anchored (a+)+ or ([a-zA-Z]+)*. No dynamic regex,
+    flags, aliases, arbitrary regex safety inference or bounded-input proof; non-backtracking
+    engines and input caps require separate evaluation.'
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: timeout
+  clean: exit-0
+  timeoutSeconds: 1
+---
+id: logic-2-typescript
+language: typescript
+category: RESOURCE_EXHAUSTION
+severity: HIGH
+markerToken: /
+markerTokens:
+- /
+- RegExp
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: /^(a+)+$/
+        strictness: cst
+    - pattern:
+        context: /^([a-zA-Z]+)*$/
+        strictness: cst
+    - pattern:
+        context: new RegExp("^(a+)+$")
+        strictness: cst
+    - pattern:
+        context: new RegExp("^([a-zA-Z]+)*$")
+        strictness: cst
+    - pattern:
+        context: new RegExp('^(a+)+$')
+        strictness: cst
+    - pattern:
+        context: new RegExp('^([a-zA-Z]+)*$')
+        strictness: cst
+founderImpact: A crafted request can occupy the worker and delay other customers.
+causalWhy: An anchored ambiguous nested repetition repeatedly partitions the same
+  characters before a failing suffix; the supported literals exhibit exponential backtracking
+  in the tested Python/Node engines.
+prescribedFix:
+  before: 'const bad=/^(a+)+$/; bad.test("a".repeat(30)+"!");
+
+    '
+  after: 'const safe=/^a+$/; if(safe.test("a".repeat(30)+"!"))process.exit(1);
+
+    '
+test_broken: 'const bad=/^(a+)+$/; bad.test("a".repeat(30)+"!");
+
+  '
+test_clean: 'const safe=/^a+$/; if(safe.test("a".repeat(30)+"!"))process.exit(1);
+
+  '
+guardrails:
+  scope: 'Finite literal shapes only: anchored (a+)+ or ([a-zA-Z]+)*. No dynamic regex,
+    flags, aliases, arbitrary regex safety inference or bounded-input proof; non-backtracking
+    engines and input caps require separate evaluation.'
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: timeout
+  clean: exit-0
+  timeoutSeconds: 1
+---
+id: logic-2-javascript
+language: javascript
+category: RESOURCE_EXHAUSTION
+severity: HIGH
+markerToken: /
+markerTokens:
+- /
+- RegExp
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: /^(a+)+$/
+        strictness: cst
+    - pattern:
+        context: /^([a-zA-Z]+)*$/
+        strictness: cst
+    - pattern:
+        context: new RegExp("^(a+)+$")
+        strictness: cst
+    - pattern:
+        context: new RegExp("^([a-zA-Z]+)*$")
+        strictness: cst
+    - pattern:
+        context: new RegExp('^(a+)+$')
+        strictness: cst
+    - pattern:
+        context: new RegExp('^([a-zA-Z]+)*$')
+        strictness: cst
+founderImpact: A crafted request can occupy the worker and delay other customers.
+causalWhy: An anchored ambiguous nested repetition repeatedly partitions the same
+  characters before a failing suffix; the supported literals exhibit exponential backtracking
+  in the tested Python/Node engines.
+prescribedFix:
+  before: 'const bad=/^(a+)+$/; bad.test("a".repeat(30)+"!");
+
+    '
+  after: 'const safe=/^a+$/; if(safe.test("a".repeat(30)+"!"))process.exit(1);
+
+    '
+test_broken: 'const bad=/^(a+)+$/; bad.test("a".repeat(30)+"!");
+
+  '
+test_clean: 'const safe=/^a+$/; if(safe.test("a".repeat(30)+"!"))process.exit(1);
+
+  '
+guardrails:
+  scope: 'Finite literal shapes only: anchored (a+)+ or ([a-zA-Z]+)*. No dynamic regex,
+    flags, aliases, arbitrary regex safety inference or bounded-input proof; non-backtracking
+    engines and input caps require separate evaluation.'
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: timeout
+  clean: exit-0
+  timeoutSeconds: 1

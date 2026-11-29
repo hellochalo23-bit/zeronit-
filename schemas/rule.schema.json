@@ -1,0 +1,298 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://zeronit.ai/schemas/rule.schema.json",
+  "title": "ZeroNitDefectRuleYaml",
+  "description": "JSON Schema Draft-07 for individual ZeroNit Defect Rule YAML files supporting 7-Variable Formula and ast-grep syntax",
+  "type": "object",
+  "required": ["id", "language"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]+$",
+      "description": "Unique defect rule identifier (e.g. 'ts-concurrency-001' or 'TS-SEC-001')"
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "typescript", "tsx", "javascript", "jsx",
+        "python", "ruby", "swift", "rust", "go"
+      ],
+      "description": "Target programming language"
+    },
+    "defect_class": {
+      "$ref": "#/definitions/DefectClassEnum"
+    },
+    "defectClass": {
+      "$ref": "#/definitions/DefectClassEnum"
+    },
+    "category": {
+      "$ref": "#/definitions/CategoryEnum"
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "error", "warning", "info", "hint"],
+      "description": "Defect severity level"
+    },
+    "title": {
+      "type": "string",
+      "description": "Short descriptive rule headline"
+    },
+    "name": {
+      "type": "string",
+      "description": "Alternative rule name"
+    },
+    "message": {
+      "type": "string",
+      "description": "ast-grep human-readable warning message"
+    },
+    "author": {
+      "type": "string"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "tree_sitter_node_kind": {
+      "type": "string",
+      "description": "Primary Tree-sitter AST root node kind"
+    },
+    "marker_tokens": {
+      "$ref": "#/definitions/MarkerTokensList"
+    },
+    "markerTokens": {
+      "$ref": "#/definitions/MarkerTokensList"
+    },
+    "founder_impact": {
+      "type": "string",
+      "minLength": 10,
+      "description": "Explain Like I'm a Founder plain-English business risk"
+    },
+    "founderImpact": {
+      "type": "string",
+      "minLength": 10
+    },
+    "causal_why": {
+      "type": "string",
+      "minLength": 15,
+      "description": "Technical physics and failure mechanism"
+    },
+    "causalWhy": {
+      "type": "string",
+      "minLength": 15
+    },
+    "rule": {
+      "$ref": "#/definitions/AstGrepRuleObject",
+      "description": "ast-grep relational matcher rule object"
+    },
+    "ast_grep_pattern": {
+      "$ref": "#/definitions/AstGrepPatternWrapper"
+    },
+    "astPattern": {
+      "$ref": "#/definitions/ASTPatternDefinition"
+    },
+    "fix": {
+      "type": "string",
+      "description": "Replacement code template with interpolated metavariables"
+    },
+    "drop_in_fix": {
+      "$ref": "#/definitions/PrescribedFixObject"
+    },
+    "prescribedFix": {
+      "$ref": "#/definitions/PrescribedFixObject"
+    },
+    "transform": {
+      "type": "object",
+      "description": "ast-grep metavariable transformations"
+    },
+    "constraints": {
+      "type": "object",
+      "description": "Additional filtering rules keyed by metavariable name"
+    },
+    "utils": {
+      "type": "object",
+      "description": "Reusable sub-rule definitions referenced via matches"
+    },
+    "diagnostic_packet": {
+      "$ref": "#/definitions/DiagnosticPacketObject"
+    },
+    "diagnosticPacket": {
+      "$ref": "#/definitions/DiagnosticPacketObject"
+    },
+    "test_assertion": {
+      "$ref": "#/definitions/TestAssertionObject"
+    },
+    "test_assertions": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/TestAssertionObject" }
+    },
+    "testAssertions": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/TestAssertionObject" }
+    },
+    "circuit_breaker": {
+      "$ref": "#/definitions/CircuitBreakerAssertionObject"
+    },
+    "circuitBreaker": {
+      "$ref": "#/definitions/CircuitBreakerAssertionObject"
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "category": { "$ref": "#/definitions/CategoryEnum" },
+        "founderImpact": { "type": "string" },
+        "causalWhy": { "type": "string" },
+        "cwe": { "type": "string" }
+      }
+    }
+  },
+  "definitions": {
+    "DefectClassEnum": {
+      "type": "string",
+      "enum": ["CLASS_A_SYNTACTIC", "CLASS_B_TAINT", "CLASS_C_SEMANTIC"]
+    },
+    "CategoryEnum": {
+      "type": "string",
+      "enum": [
+        "RACE_CONDITION", "MEMORY_LEAK", "SECURITY_VULN",
+        "FATAL_CRASH", "DATA_LOSS", "DATA_CORRUPTION", "RESOURCE_EXHAUSTION", "DEADLOCK",
+        "LOGIC_ERROR", "API_MISUSE", "TAINT_EXPLOIT"
+      ]
+    },
+    "MarkerTokensList": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1
+    },
+    "AstGrepRuleObject": {
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "object",
+              "properties": {
+                "context": { "type": "string" },
+                "selector": { "type": "string" },
+                "strictness": { "type": "string" }
+              },
+              "required": ["context"]
+            }
+          ]
+        },
+        "kind": { "type": "string" },
+        "regex": { "type": "string" },
+        "inside": { "$ref": "#/definitions/AstGrepRuleObject" },
+        "has": { "$ref": "#/definitions/AstGrepRuleObject" },
+        "precedes": { "$ref": "#/definitions/AstGrepRuleObject" },
+        "follows": { "$ref": "#/definitions/AstGrepRuleObject" },
+        "all": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/AstGrepRuleObject" }
+        },
+        "any": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/AstGrepRuleObject" }
+        },
+        "not": { "$ref": "#/definitions/AstGrepRuleObject" },
+        "matches": { "type": "string" },
+        "stopBy": { "type": ["string", "object"] },
+        "field": { "type": "string" }
+      }
+    },
+    "AstGrepPatternWrapper": {
+      "type": "object",
+      "properties": {
+        "rule": { "$ref": "#/definitions/AstGrepRuleObject" }
+      }
+    },
+    "ASTPatternDefinition": {
+      "type": "object",
+      "properties": {
+        "rootNodeKinds": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "pattern": { "type": ["string", "object"] },
+        "inside": { "type": ["string", "object"] },
+        "notInside": { "type": ["string", "object"] },
+        "has": { "type": ["string", "object"] },
+        "notHas": { "type": ["string", "object"] },
+        "follows": { "type": ["string", "object"] },
+        "precedes": { "type": ["string", "object"] },
+        "stopBy": { "type": ["string", "object"] }
+      }
+    },
+    "PrescribedFixObject": {
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": ["ast_transform", "replacement"]
+        },
+        "fix_template": { "type": "string" },
+        "before": { "type": "string" },
+        "after": { "type": "string" },
+        "scope": {
+          "type": "string",
+          "enum": ["SURGICAL_BLOCK_REPLACE", "LINE_REPLACE", "WRAP_BLOCK"]
+        }
+      }
+    },
+    "DiagnosticPacketObject": {
+      "type": "object",
+      "properties": {
+        "founderImpact": { "type": "string" },
+        "founder_impact": { "type": "string" },
+        "causalWhy": { "type": "string" },
+        "causal_why": { "type": "string" },
+        "prescribedFix": { "$ref": "#/definitions/PrescribedFixObject" },
+        "prescribed_fix": { "$ref": "#/definitions/PrescribedFixObject" },
+        "prohibitedModifications": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "prohibited_modifications": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "verificationDirective": { "type": "string" },
+        "verification_directive": { "type": "string" },
+        "semanticMicroPrompt": { "type": "string" }
+      }
+    },
+    "TestAssertionObject": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["POSITIVE_MATCH", "NEGATIVE_PASS", "CIRCUIT_BREAKER"]
+        },
+        "description": { "type": "string" },
+        "codeSnippet": { "type": "string" },
+        "code_snippet": { "type": "string" },
+        "defective_snippet": { "type": "string" },
+        "expectedMatch": { "type": "boolean" },
+        "expected_match": { "type": "boolean" },
+        "expectedLine": { "type": "integer" },
+        "expected_line": { "type": "integer" }
+      }
+    },
+    "CircuitBreakerAssertionObject": {
+      "type": "object",
+      "properties": {
+        "defectiveSnippet": { "type": "string" },
+        "defective_snippet": { "type": "string" },
+        "expectedMatch": { "type": ["boolean", "object"] },
+        "expected_match": { "type": ["boolean", "object"] },
+        "postFixSnippet": { "type": "string" },
+        "post_fix_snippet": { "type": "string" },
+        "verificationAssertions": { "type": "object" },
+        "verification_assertions": { "type": "object" }
+      }
+    }
+  }
+}

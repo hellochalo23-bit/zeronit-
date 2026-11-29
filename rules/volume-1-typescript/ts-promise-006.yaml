@@ -1,0 +1,196 @@
+# ZeroNit Master Error Book — Volume 1: TypeScript / Node.js
+# Rule: ts-promise-006
+id: "ts-promise-006"
+language: "typescript"
+category: "RESOURCE_EXHAUSTION"
+severity: "HIGH"
+
+markerTokens:
+  - "Promise"
+  - ".all"
+
+matcher:
+  rule:
+    all:
+    all:
+    - pattern: await Promise.all($ITEMS.map($$$ARGS))
+    - not:
+        has:
+          all:
+          - pattern: $ITEMS
+          - any:
+            - kind: array
+              not:
+                has:
+                  kind: spread_element
+                  stopBy: neighbor
+            - all:
+              - any:
+                - pattern: Object.keys($OBJ)
+                - pattern: Object.entries($OBJ)
+                - pattern: Object.values($OBJ)
+              - has:
+                  has:
+                    all:
+                    - pattern: $OBJ
+                    - kind: object
+                      not:
+                        has:
+                          kind: spread_element
+                          stopBy: neighbor
+                    stopBy: neighbor
+                  field: arguments
+                  stopBy: neighbor
+          stopBy: end
+    - not:
+        all:
+        - pattern: await Promise.all($BATCH_ITEMS.slice($I, $I + $STEP).map($$$MAPPER))
+        - inside:
+            all:
+            - pattern: for (let $I = 0; $I < $BATCH_ITEMS.length; $I += $STEP) { $$$BODY }
+            - any:
+              - has:
+                  all:
+                  - pattern: $STEP
+                  - all:
+                    - kind: number
+                    - regex: ^[1-9][0-9]{0,2}$
+                  stopBy: end
+              - follows:
+                  all:
+                  - pattern: const $STEP = $LIMIT;
+                  - has:
+                      all:
+                      - pattern: $LIMIT
+                      - all:
+                        - kind: number
+                        - regex: ^[1-9][0-9]{0,2}$
+                      stopBy: end
+                  stopBy: end
+            stopBy:
+              any:
+              - kind: for_statement
+              - kind: function_declaration
+              - kind: function_expression
+              - kind: arrow_function
+              - kind: method_definition
+    - not:
+        any:
+        - all:
+          - pattern: await Promise.all($LOCAL.map($$$REGISTRY_MAPPER))
+          - inside:
+              kind: expression_statement
+              follows:
+                all:
+                - any:
+                  - pattern: const $LOCAL = $LITERAL as const;
+                  - pattern: const $LOCAL = $LITERAL;
+                - has:
+                    all:
+                    - pattern: $LITERAL
+                    - kind: array
+                      not:
+                        has:
+                          kind: spread_element
+                          stopBy: neighbor
+                    stopBy: end
+                stopBy: neighbor
+              stopBy: neighbor
+        - all:
+          - pattern: await Promise.all(Object.keys($LOCAL).map($$$REGISTRY_MAPPER))
+          - inside:
+              kind: expression_statement
+              follows:
+                all:
+                - any:
+                  - pattern: const $LOCAL = $LITERAL as const;
+                  - pattern: const $LOCAL = $LITERAL;
+                - has:
+                    all:
+                    - pattern: $LITERAL
+                    - kind: object
+                      not:
+                        has:
+                          kind: spread_element
+                          stopBy: neighbor
+                    stopBy: end
+                stopBy: neighbor
+              stopBy: neighbor
+        - all:
+          - pattern: await Promise.all(Object.values($LOCAL).map($$$REGISTRY_MAPPER))
+          - inside:
+              kind: expression_statement
+              follows:
+                all:
+                - any:
+                  - pattern: const $LOCAL = $LITERAL as const;
+                  - pattern: const $LOCAL = $LITERAL;
+                - has:
+                    all:
+                    - pattern: $LITERAL
+                    - kind: object
+                      not:
+                        has:
+                          kind: spread_element
+                          stopBy: neighbor
+                    stopBy: end
+                stopBy: neighbor
+              stopBy: neighbor
+        - all:
+          - pattern: await Promise.all(Object.entries($LOCAL).map($$$REGISTRY_MAPPER))
+          - inside:
+              kind: expression_statement
+              follows:
+                all:
+                - any:
+                  - pattern: const $LOCAL = $LITERAL as const;
+                  - pattern: const $LOCAL = $LITERAL;
+                - has:
+                    all:
+                    - pattern: $LITERAL
+                    - kind: object
+                      not:
+                        has:
+                          kind: spread_element
+                          stopBy: neighbor
+                    stopBy: end
+                stopBy: neighbor
+              stopBy: neighbor
+
+founderImpact: "A single oversized customer request can overwhelm shared services, causing failed purchases and outages for other customers."
+
+causalWhy: >-
+  For a normal Array, map invokes the mapper for each present element before
+  Promise.all receives the resulting array. If each invocation immediately
+  initiates I/O, a large input creates that many operations or queued tasks
+  without an application-level concurrency bound. Promise.all aggregates results
+  but does not throttle initiation or cancel other operations after rejection.
+  This can exhaust sockets or memory and overload a pool's wait queue.
+
+prescribedFix:
+  before: |
+    const results = await Promise.all(items.map((item) => fetchItem(item)));
+  after: |
+    // Example per-invocation bound; select from measured downstream capacity.
+    const concurrency = 8;
+    const results = [];
+    for (let offset = 0; offset < items.length; offset += concurrency) {
+      const batch = await Promise.all(
+        items.slice(offset, offset + concurrency).map((item) => fetchItem(item)),
+      );
+      results.push(...batch);
+    }
+
+guardrails:
+  prohibitedModifications:
+    - "Do not invoke the mapper for every item before passing its results to a limiter."
+    - "Do not add a new dependency when an existing project concurrency utility suffices."
+    - "Do not silently replace fail-fast behavior with allSettled or suppress operation errors."
+    - "Do not change the function signature or rewrite unrelated processing logic."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: >-
+  Compile the extracted matcher with ast-grep 0.51.1; test dynamic arrays as
+  candidates and literal arrays as excluded. Run npm test with controlled pending
+  operations over an input larger than the bound; measure peak active work,
+  assert it never exceeds the configured bound per invocation.

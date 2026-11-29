@@ -1,0 +1,1 @@
+Retained the short annotated reading guide and all evidence headings. Converted the existing 23 public links to numbered Markdown reference links supported by the verification tool. No new source claims were added.

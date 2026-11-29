@@ -1,0 +1,9 @@
+{
+  "findings": [
+    {
+      "title": "Platform bundling counter-attacks by GitHub Copilot Workspace and GitLab Duo",
+      "status": "addressed",
+      "severity": "high"
+    }
+  ]
+}

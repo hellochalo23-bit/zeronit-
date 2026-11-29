@@ -1,0 +1,450 @@
+id: leak-5-unbounded-cache-typescript
+language: typescript
+category: MEMORY_LEAK
+severity: HIGH
+markerTokens:
+- .set
+- new Map
+- '['
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: $CACHE.set($KEY, $VALUE)
+      - pattern: $CACHE[$KEY] = $VALUE
+    - inside:
+        any:
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        stopBy:
+          any:
+          - kind: function_declaration
+          - kind: function_expression
+          - kind: arrow_function
+          - kind: method_definition
+    - inside:
+        kind: program
+        has:
+          any:
+          - kind: lexical_declaration
+          - kind: variable_declaration
+          has:
+            kind: variable_declarator
+            all:
+            - has:
+                field: name
+                kind: identifier
+                pattern: $CACHE
+                stopBy: neighbor
+            - has:
+                field: value
+                any:
+                - kind: new_expression
+                  has:
+                    field: constructor
+                    pattern: Map
+                    stopBy: neighbor
+                - kind: object
+                  not:
+                    has:
+                      any:
+                      - kind: pair
+                      - kind: spread_element
+                      stopBy: end
+                stopBy: neighbor
+          stopBy: neighbor
+        stopBy: end
+    - not:
+        inside:
+          any:
+          - kind: function_declaration
+          - kind: function_expression
+          - kind: arrow_function
+          - kind: method_definition
+          has:
+            field: body
+            kind: statement_block
+            has:
+              kind: if_statement
+              any:
+              - pattern: if ($CACHE.size >= $CAPACITY) { $CACHE.delete($CACHE.keys().next().value); }
+              - pattern: if ($CACHE.size >= $CAPACITY) $CACHE.delete($CACHE.keys().next().value);
+              - pattern: if ($CACHE.size > $CAPACITY) { $CACHE.delete($CACHE.keys().next().value); }
+              - pattern: if ($CACHE.size > $CAPACITY) $CACHE.delete($CACHE.keys().next().value);
+              stopBy: neighbor
+          stopBy:
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+    - not:
+        inside:
+          any:
+          - kind: function_declaration
+          - kind: function_expression
+          - kind: arrow_function
+          - kind: method_definition
+          has:
+            field: body
+            kind: statement_block
+            has:
+              any:
+              - pattern: const $CACHE = $LOCAL_VALUE;
+              - pattern: let $CACHE = $LOCAL_VALUE;
+              - pattern: var $CACHE = $LOCAL_VALUE;
+              stopBy: neighbor
+          stopBy:
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+    - not:
+        inside:
+          any:
+          - all:
+            - kind: call_expression
+            - has:
+                all:
+                - pattern: $RUNNER
+                - regex: ^(describe|test|it|beforeEach|afterEach|beforeAll|afterAll|suite)$
+                field: function
+                stopBy: neighbor
+            - inside:
+                kind: program
+                has:
+                  kind: import_statement
+                  all:
+                  - has:
+                      regex: ^['"](vitest|@jest/globals|mocha|node:test)['"]$
+                      field: source
+                      stopBy: neighbor
+                  - has:
+                      kind: import_specifier
+                      all:
+                      - has:
+                          pattern: $RUNNER
+                          field: name
+                          stopBy: neighbor
+                      - not:
+                          has:
+                            kind: identifier
+                            field: alias
+                            stopBy: neighbor
+                      stopBy: end
+                  stopBy: neighbor
+                stopBy: end
+          - all:
+            - any:
+              - pattern: $VI.mock($MODULE, $FACTORY)
+              - pattern: $VI.doMock($MODULE, $FACTORY)
+            - all:
+              - has:
+                  kind: member_expression
+                  has:
+                    pattern: vi
+                    field: object
+                    stopBy: neighbor
+                  field: function
+                  stopBy: neighbor
+              - inside:
+                  kind: program
+                  has:
+                    kind: import_statement
+                    all:
+                    - has:
+                        regex: ^['"]vitest['"]$
+                        field: source
+                        stopBy: neighbor
+                    - has:
+                        kind: import_specifier
+                        all:
+                        - has:
+                            pattern: $VI
+                            field: name
+                            stopBy: neighbor
+                        - not:
+                            has:
+                              kind: identifier
+                              field: alias
+                              stopBy: neighbor
+                        stopBy: end
+                    stopBy: neighbor
+                  stopBy: end
+          stopBy: end
+    - not:
+        all:
+        - any:
+          - all:
+            - pattern: $CACHE.set($KEY, $VALUE)
+            - has:
+                has:
+                  pattern: $KEY
+                  stopBy: neighbor
+                field: arguments
+                stopBy: neighbor
+          - all:
+            - pattern: $CACHE[$KEY] = $VALUE
+            - has:
+                has:
+                  pattern: $KEY
+                  field: index
+                  stopBy: neighbor
+                field: left
+                stopBy: neighbor
+        - any:
+          - has:
+              all:
+              - pattern: $KEY
+              - &id001
+                any:
+                - kind: string
+                - kind: template_string
+                  not:
+                    has:
+                      kind: template_substitution
+                      stopBy: neighbor
+              stopBy: end
+          - all:
+            - has:
+                all:
+                - pattern: $KEY
+                - kind: identifier
+                - regex: ^[A-Z][A-Z0-9_]*$
+                stopBy: end
+            - inside:
+                kind: program
+                has:
+                  all:
+                  - pattern: const $KEY = $FIXED;
+                  - has:
+                      all:
+                      - pattern: $FIXED
+                      - *id001
+                      stopBy: end
+                  stopBy: neighbor
+                stopBy: end
+            - not:
+                inside:
+                  any:
+                  - kind: arrow_function
+                    has:
+                      pattern: $KEY
+                      field: parameter
+                      stopBy: neighbor
+                  - kind: catch_clause
+                    has:
+                      any:
+                      - pattern: $KEY
+                      - has:
+                          pattern: $KEY
+                          stopBy: end
+                      field: parameter
+                      stopBy: neighbor
+                  - all:
+                    - any:
+                      - kind: function_declaration
+                      - kind: method_definition
+                      - kind: arrow_function
+                      - kind: function_expression
+                      - kind: generator_function
+                      - kind: generator_function_declaration
+                      - kind: statement_block
+                    - has:
+                        any:
+                        - kind: variable_declarator
+                          has:
+                            any:
+                            - pattern: $KEY
+                            - has:
+                                pattern: $KEY
+                                stopBy: end
+                            field: name
+                            stopBy: neighbor
+                        - kind: required_parameter
+                          has:
+                            any:
+                            - pattern: $KEY
+                            - has:
+                                pattern: $KEY
+                                stopBy: end
+                            field: pattern
+                            stopBy: neighbor
+                        - kind: optional_parameter
+                          has:
+                            any:
+                            - pattern: $KEY
+                            - has:
+                                pattern: $KEY
+                                stopBy: end
+                            field: pattern
+                            stopBy: neighbor
+                        - kind: catch_clause
+                          has:
+                            any:
+                            - pattern: $KEY
+                            - has:
+                                pattern: $KEY
+                                stopBy: end
+                            field: parameter
+                            stopBy: neighbor
+                        - kind: function_declaration
+                          has:
+                            pattern: $KEY
+                            field: name
+                            stopBy: neighbor
+                        - kind: class_declaration
+                          has:
+                            pattern: $KEY
+                            field: name
+                            stopBy: neighbor
+                        - kind: arrow_function
+                          has:
+                            pattern: $KEY
+                            field: parameter
+                            stopBy: neighbor
+                        stopBy: end
+                  stopBy: end
+founderImpact: A growing shared cache can retain customer data until the service runs out of memory and stops serving
+  requests.
+causalWhy: 'Module-reachable collections strongly retain their entries. Repeated distinct dynamic keys can grow
+  retained data when no effective capacity policy exists; garbage collection cannot reclaim entries still reachable
+  through the collection. Inserting data alone is not proof of an outage: key cardinality, item sizes, workload,
+  replacement and ownership matter. No universal request count, memory growth curve, OOM exit code or kernel behavior
+  is asserted.'
+prescribedFix:
+  before: |-
+    const cache = new Map();
+    function route(id) { cache.set(id, payload); }
+  after: |-
+    import { LRUCache } from "lru-cache";
+    const cache = new LRUCache({ max: 1000, ttl: 300000 });
+    function route(id) { cache.set(id, payload); }
+guardrails:
+  prohibitedModifications:
+  - Preserve authorization, cache-key semantics, freshness and response behavior.
+  - Do not treat a size check or unrelated delete as proof of boundedness.
+  - TTL alone may not bound memory; prefer a positive capacity limit and verify actual expiration cleanup.
+  - Confirm collection identity, module lifetime, dynamic key space and production growth before publishing a candidate.
+  scope: Built-in Map or empty object declared directly by module const/let/var, written inside functions. Recognizes
+    direct same-function size >=/> capacity with oldest-key delete. Direct local declarations suppress a shadow
+    candidate. Direct literal keys and same-module literal const keys suppress. Imported test-runner callbacks and
+    Vitest mock factories suppress in lexical scope. No general type resolution, parameters-shadow analysis, exported declarations, aliases, inter-procedural
+    policy, arbitrary TTL/eviction or capacity-value evaluation. Bounded library constructors are outside positive
+    built-in acquisition, not universally certified safe.
+  verificationDirective: Run 1,000 distinct keys with actual built-in collections; assert unbounded retention versus
+    per-insertion capacity <=50. Verify eviction identity, recency where claimed, and task/teardown ownership without
+    exhausting process memory.
+---
+id: leak-5-unbounded-cache-python
+language: python
+category: MEMORY_LEAK
+severity: HIGH
+markerTokens:
+- '['
+- dict
+- setdefault
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: $CACHE[$KEY] = $VALUE
+      - pattern: $CACHE.setdefault($KEY, $VALUE)
+    - inside:
+        kind: function_definition
+        stopBy:
+          kind: function_definition
+    - inside:
+        kind: module
+        has:
+          kind: expression_statement
+          has:
+            kind: assignment
+            all:
+            - has:
+                field: left
+                kind: identifier
+                pattern: $CACHE
+                stopBy: neighbor
+            - has:
+                field: right
+                any:
+                - pattern: dict()
+                - kind: dictionary
+                  not:
+                    has:
+                      kind: pair
+                      stopBy: end
+                stopBy: neighbor
+          stopBy: neighbor
+        stopBy: end
+    - not:
+        inside:
+          kind: function_definition
+          has:
+            field: body
+            kind: block
+            has:
+              kind: if_statement
+              any:
+              - pattern: |-
+                  if len($CACHE) >= $CAPACITY:
+                      $CACHE.pop(next(iter($CACHE)))
+              - pattern: |-
+                  if len($CACHE) > $CAPACITY:
+                      $CACHE.pop(next(iter($CACHE)))
+              stopBy: neighbor
+          stopBy:
+            kind: function_definition
+    - not:
+        inside:
+          kind: function_definition
+          has:
+            field: body
+            kind: block
+            has:
+              kind: expression_statement
+              has:
+                kind: assignment
+                has:
+                  field: left
+                  kind: identifier
+                  pattern: $CACHE
+                  stopBy: neighbor
+                stopBy: neighbor
+              stopBy: neighbor
+          stopBy:
+            kind: function_definition
+founderImpact: A growing shared cache can retain customer data until the service runs out of memory and stops serving
+  requests.
+causalWhy: 'Module-reachable collections strongly retain their entries. Repeated distinct dynamic keys can grow
+  retained data when no effective capacity policy exists; garbage collection cannot reclaim entries still reachable
+  through the collection. Inserting data alone is not proof of an outage: key cardinality, item sizes, workload,
+  replacement and ownership matter. No universal request count, memory growth curve, OOM exit code or kernel behavior
+  is asserted.'
+prescribedFix:
+  before: |-
+    GLOBAL_CACHE = {}
+    def route(user_id):
+        GLOBAL_CACHE[user_id] = payload
+  after: |-
+    from cachetools import TTLCache
+    GLOBAL_CACHE = TTLCache(maxsize=1000, ttl=300)
+    def route(user_id):
+        GLOBAL_CACHE[user_id] = payload
+guardrails:
+  prohibitedModifications:
+  - Preserve authorization, cache-key semantics, freshness and response behavior.
+  - Do not treat a size check or unrelated delete as proof of boundedness.
+  - TTL alone may not bound memory; prefer a positive capacity limit and verify actual expiration cleanup.
+  - Confirm collection identity, module lifetime, dynamic key space and production growth before publishing a candidate.
+  scope: Module empty-dict/dict() assignment correlated to function subscript writes or setdefault. Recognizes direct
+    if len(cache) >=/> capacity with pop(next(iter(cache))). Direct local rebinding suppresses; global/nonlocal
+    rebinding, parameter shadowing, aliases, annotated module declarations, fixed-key cardinality, helper policies
+    and capacities are not resolved. Finite or bounded-key dictionaries require semantic review.
+  verificationDirective: Run 1,000 distinct keys with actual built-in collections; assert unbounded retention versus
+    per-insertion capacity <=50. Verify eviction identity, recency where claimed, and task/teardown ownership without
+    exhausting process memory.

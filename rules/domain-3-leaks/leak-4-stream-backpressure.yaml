@@ -1,0 +1,208 @@
+id: leak-4-stream-backpressure-typescript
+language: typescript
+category: RESOURCE_EXHAUSTION
+severity: HIGH
+markerTokens:
+- .pipe
+- createReadStream
+- createWriteStream
+matcher:
+  rule:
+    all:
+    - pattern: $SRC.pipe($DEST)
+    - not:
+        any:
+        - pattern: $HTTP_SRC.pipe(res)
+        - pattern: $HTTP_SRC.pipe(response)
+        - pattern: $HTTP_SRC.pipe($REPLY.raw)
+        # An operator name can also belong to a local writable-stream factory.
+        - all:
+          - pattern: $SRC.pipe($OP($$$ARGS))
+          - inside:
+              kind: program
+              has:
+                kind: import_statement
+                all:
+                - has:
+                    regex: ^['"]rxjs(/operators)?['"]$
+                    field: source
+                - has:
+                    kind: import_specifier
+                    all:
+                    - has:
+                        pattern: $OP
+                        regex: ^(tap|map|filter|catchError|switchMap|mergeMap)$
+                        field: name
+                    - not:
+                        has:
+                          kind: identifier
+                          field: alias
+                    stopBy: end
+              stopBy: end
+        - all:
+          - any:
+            - pattern: $SRC.pipe(z.$SCHEMA($$$ARGS))
+            - pattern: $SRC.pipe(z.coerce.$SCHEMA($$$ARGS))
+          - inside:
+              kind: program
+              has:
+                kind: import_statement
+                all:
+                - has:
+                    regex: ^['"]zod(/v[34])?['"]$
+                    field: source
+                - has:
+                    kind: identifier
+                    regex: ^z$
+                    inside:
+                      any:
+                      - kind: import_clause
+                      - kind: namespace_import
+                      - kind: import_specifier
+                        not:
+                          has:
+                            kind: identifier
+                            field: alias
+                    stopBy: end
+              stopBy: end
+    - not:
+        inside:
+          any:
+          - pattern: pipeline($$$PIPE_ARGS)
+          - pattern: stream.pipeline($$$PIPE_ARGS)
+          stopBy: end
+    - not:
+        inside:
+          any:
+          - all:
+            - kind: call_expression
+            - has:
+                all:
+                - pattern: $RUNNER
+                - regex: ^(describe|test|it|beforeEach|afterEach|beforeAll|afterAll|suite)$
+                field: function
+                stopBy: neighbor
+            - inside:
+                kind: program
+                has:
+                  kind: import_statement
+                  all:
+                  - has:
+                      regex: ^['"](vitest|@jest/globals|mocha|node:test)['"]$
+                      field: source
+                      stopBy: neighbor
+                  - has:
+                      kind: import_specifier
+                      all:
+                      - has:
+                          pattern: $RUNNER
+                          field: name
+                          stopBy: neighbor
+                      - not:
+                          has:
+                            kind: identifier
+                            field: alias
+                            stopBy: neighbor
+                      stopBy: end
+                  stopBy: neighbor
+                stopBy: end
+          - all:
+            - any:
+              - pattern: $VI.mock($MODULE, $FACTORY)
+              - pattern: $VI.doMock($MODULE, $FACTORY)
+            - all:
+              - has:
+                  kind: member_expression
+                  has:
+                    pattern: vi
+                    field: object
+                    stopBy: neighbor
+                  field: function
+                  stopBy: neighbor
+              - inside:
+                  kind: program
+                  has:
+                    kind: import_statement
+                    all:
+                    - has:
+                        regex: ^['"]vitest['"]$
+                        field: source
+                        stopBy: neighbor
+                    - has:
+                        kind: import_specifier
+                        all:
+                        - has:
+                            pattern: $VI
+                            field: name
+                            stopBy: neighbor
+                        - not:
+                            has:
+                              kind: identifier
+                              field: alias
+                              stopBy: neighbor
+                        stopBy: end
+                    stopBy: neighbor
+                  stopBy: end
+          stopBy: end
+founderImpact: Failed transfers or unchecked buffering can consume resources needed to serve other customers.
+causalWhy: pipe already propagates data backpressure, but does not establish pipeline-wide error and close ownership.
+  A failed destination can leave a paused source descriptor open; an unhandled error can separately crash a process.
+  pipeline coordinates destruction/error propagation for supported streams; this is not an unconditional zero-handle
+  guarantee for arbitrary custom streams.
+prescribedFix:
+  before: |-
+    const src = fs.createReadStream("input.dat");
+    const dest = fs.createWriteStream("output.dat");
+    src.pipe(dest);
+  after: |-
+    import { pipeline } from "node:stream/promises";
+    await pipeline(fs.createReadStream("input.dat"), fs.createWriteStream("output.dat"));
+guardrails:
+  prohibitedModifications:
+  - Preserve data, error propagation, cancellation and response contracts; do not buffer the whole transfer in memory.
+  - Confirm actual stream/queue identity and production workload before publishing a syntax candidate.
+  - Do not treat log-only error listeners or larger memory limits as resource cleanup.
+  scope: Raw single-argument .pipe candidates, excluding explicit res/response/reply.raw destinations reserved for
+    LEAK-2 and calls inside bare/stream.pipeline. Recognized test callbacks and RxJS and Zod calls with matching
+    imports also suppress. Imports provide syntax evidence only, without resolving shadowing or reassignment.
+    Stream types, arbitrary HTTP aliases, custom teardown and other .pipe APIs require semantic review.
+  verificationDirective: Run real temporary-file teardown on failed writes and bounded queue producer/consumer tests.
+    Check descriptor closure, cancellation and task completion without exhausting the machine.
+---
+id: leak-4-stream-backpressure-python
+language: python
+category: RESOURCE_EXHAUSTION
+severity: HIGH
+markerTokens:
+- Queue
+- asyncio.Queue
+matcher:
+  rule:
+    any:
+    - pattern: asyncio.Queue()
+    - pattern: asyncio.Queue(0)
+    - pattern: asyncio.Queue(maxsize=0)
+    - pattern: asyncio.Queue(-1)
+    - pattern: asyncio.Queue(maxsize=-1)
+    - pattern: Queue()
+    - pattern: Queue(0)
+    - pattern: Queue(maxsize=0)
+    - pattern: Queue(-1)
+    - pattern: Queue(maxsize=-1)
+founderImpact: Failed transfers or unchecked buffering can consume resources needed to serve other customers.
+causalWhy: 'Queue defaults to maxsize zero, so await put does not impose a capacity wait. A producer faster than
+  its consumer can accumulate items. Bounding capacity makes await put wait when full. Queue construction alone
+  is not proof of OOM: workload, payload size, draining and cancellation matter.'
+prescribedFix:
+  before: queue = asyncio.Queue()
+  after: queue = asyncio.Queue(maxsize=100)
+guardrails:
+  prohibitedModifications:
+  - Preserve data, error propagation, cancellation and response contracts; do not buffer the whole transfer in memory.
+  - Confirm actual stream/queue identity and production workload before publishing a syntax candidate.
+  - Do not treat log-only error listeners or larger memory limits as resource cleanup.
+  scope: Empty or literal 0/-1 asyncio.Queue/Queue calls. Positive/dynamic capacity and other negative constants
+    are not evaluated. Bare Queue may refer to another API; no import/alias/type resolution. A finite unbounded
+    queue may be intentional; verify streaming producer workload.
+  verificationDirective: Run real temporary-file teardown on failed writes and bounded queue producer/consumer tests.
+    Check descriptor closure, cancellation and task completion without exhausting the machine.

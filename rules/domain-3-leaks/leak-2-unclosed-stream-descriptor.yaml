@@ -1,0 +1,245 @@
+id: leak-2-unclosed-stream-descriptor-typescript
+language: typescript
+category: RESOURCE_EXHAUSTION
+severity: CRITICAL
+markerTokens:
+- .pipe
+- createReadStream
+matcher:
+  rule:
+    all:
+    - any:
+      - any:
+        - pattern: fs.createReadStream($$$ARGS).pipe($RES)
+        - pattern: createReadStream($$$ARGS).pipe($RES)
+      - all:
+        - pattern: $STREAM.pipe($RES)
+        - inside:
+            kind: statement_block
+            stopBy:
+              any:
+              - kind: function_declaration
+              - kind: function_expression
+              - kind: arrow_function
+              - kind: method_definition
+              - kind: generator_function_declaration
+              - kind: generator_function
+            has:
+              any:
+              - pattern: const $STREAM = fs.createReadStream($$$ARGS);
+              - pattern: 'const $STREAM: $TYPE = fs.createReadStream($$$ARGS);'
+              - pattern: let $STREAM = fs.createReadStream($$$ARGS);
+              - pattern: 'let $STREAM: $TYPE = fs.createReadStream($$$ARGS);'
+              - pattern: var $STREAM = fs.createReadStream($$$ARGS);
+              - pattern: 'var $STREAM: $TYPE = fs.createReadStream($$$ARGS);'
+              - pattern: const $STREAM = createReadStream($$$ARGS);
+              - pattern: 'const $STREAM: $TYPE = createReadStream($$$ARGS);'
+              - pattern: let $STREAM = createReadStream($$$ARGS);
+              - pattern: 'let $STREAM: $TYPE = createReadStream($$$ARGS);'
+              - pattern: var $STREAM = createReadStream($$$ARGS);
+              - pattern: 'var $STREAM: $TYPE = createReadStream($$$ARGS);'
+              stopBy:
+                any:
+                - kind: function_declaration
+                - kind: function_expression
+                - kind: arrow_function
+                - kind: method_definition
+                - kind: generator_function_declaration
+                - kind: generator_function
+        - not:
+            inside:
+              kind: statement_block
+              stopBy:
+                any:
+                - kind: function_declaration
+                - kind: function_expression
+                - kind: arrow_function
+                - kind: method_definition
+                - kind: generator_function_declaration
+                - kind: generator_function
+              has:
+                kind: expression_statement
+                stopBy: neighbor
+                has:
+                  any:
+                  - pattern: $RES.once("close", () => $STREAM.destroy())
+                  - pattern: $RES.once("close", () => { $STREAM.destroy(); })
+                  - pattern: $RES.once("close", function() { $STREAM.destroy(); })
+                  - pattern: $RES.once('close', () => $STREAM.destroy())
+                  - pattern: $RES.once('close', () => { $STREAM.destroy(); })
+                  - pattern: $RES.once('close', function() { $STREAM.destroy(); })
+                  - pattern: $RES.on("close", () => $STREAM.destroy())
+                  - pattern: $RES.on("close", () => { $STREAM.destroy(); })
+                  - pattern: $RES.on("close", function() { $STREAM.destroy(); })
+                  - pattern: $RES.on('close', () => $STREAM.destroy())
+                  - pattern: $RES.on('close', () => { $STREAM.destroy(); })
+                  - pattern: $RES.on('close', function() { $STREAM.destroy(); })
+                  stopBy: neighbor
+    - any:
+      - pattern: $HTTP_SRC.pipe(res)
+      - pattern: $HTTP_SRC.pipe(response)
+      - pattern: $HTTP_SRC.pipe($REPLY.raw)
+founderImpact: Repeated interrupted downloads can consume the file handles needed to serve other customers.
+causalWhy: A ReadStream can remain paused with an open descriptor after its piped destination closes prematurely.
+  Plain pipe does not establish source ownership on abort. An error-only listener does not handle an ordinary destination
+  close. Explicit source destruction on response close or pipeline provides a cleanup path. This query recognizes
+  syntax, not driver identity or guaranteed execution on every path; there is no universal 1,024-descriptor threshold.
+prescribedFix:
+  before: |
+    app.get("/download", (req, res) => {
+      const stream = fs.createReadStream(filePath);
+      stream.pipe(res);
+    });
+  after: |
+    import { pipeline } from "node:stream/promises";
+
+    app.get("/download", async (req, res, next) => {
+      try {
+        await pipeline(fs.createReadStream(filePath), res);
+      } catch (error) {
+        next(error);
+      }
+    });
+guardrails:
+  prohibitedModifications:
+  - Do not buffer the full file to avoid fixing descriptor retention by causing heap exhaustion.
+  - Preserve existing authorization, path validation, headers, status and content-type.
+  - Keep error handling and premature-disconnect teardown; pipeline may destroy the HTTP destination.
+  scope: 'Class A syntax candidate: bare/fs createReadStream inline pipes, or const/let/var typed/untyped stream
+    variables piped in the same function. Only direct same-block on/once close callbacks explicitly destroying the
+    captured source suppress lexical matches. Unrelated/log-only/error-only callbacks do not suppress. Inline acquisition
+    is not suppressed by an unrelated listener. No import identity, alias, reassignment, ordering, conditional registration,
+    wrapper or inter-procedural proof. LEAK-4 partition: only literal res/response or REPLY.raw pipe destinations
+    are assigned to this HTTP rule. Other HTTP aliases are not resolved.'
+  verificationDirective: Run bounded interrupted-download tests and assert real source descriptors close before
+    processing the next request; also test source errors and normal EOF.
+---
+id: leak-2-unclosed-stream-descriptor-python
+language: python
+category: RESOURCE_EXHAUSTION
+severity: CRITICAL
+markerTokens:
+- StreamingResponse
+- open
+matcher:
+  rule:
+    any:
+    - pattern: StreamingResponse(open($$$ARGS))
+    - pattern: StreamingResponse(open($$$ARGS), $$$REST)
+    - all:
+      - any:
+        - pattern: StreamingResponse($FILE)
+        - pattern: StreamingResponse($FILE, $$$REST)
+      - not:
+          inside:
+            any:
+            - pattern:
+                selector: try_statement
+                context: |-
+                  try:
+                      $RESPONSE = StreamingResponse($FILE)
+                      $RESPONSE.send($$$SEND)
+                  finally:
+                      $FILE.close()
+            - pattern:
+                selector: try_statement
+                context: |-
+                  try:
+                      $RESPONSE = StreamingResponse($FILE)
+                      await $RESPONSE($$$SEND)
+                  finally:
+                      $FILE.close()
+            - pattern:
+                selector: try_statement
+                context: |-
+                  try:
+                      $RESPONSE = StreamingResponse($FILE, $$$REST)
+                      $RESPONSE.send($$$SEND)
+                  finally:
+                      $FILE.close()
+            - pattern:
+                selector: try_statement
+                context: |-
+                  try:
+                      $RESPONSE = StreamingResponse($FILE, $$$REST)
+                      await $RESPONSE($$$SEND)
+                  finally:
+                      $FILE.close()
+            stopBy:
+              any:
+              - kind: function_definition
+              - kind: lambda
+      - inside:
+          kind: function_definition
+          stopBy:
+            any:
+            - kind: function_definition
+            - kind: lambda
+          has:
+            all:
+            - kind: assignment
+            - has:
+                field: left
+                kind: identifier
+                pattern: $FILE
+                stopBy: neighbor
+            - has:
+                field: right
+                pattern: open($$$OPEN_ARGS)
+                stopBy: neighbor
+            stopBy:
+              any:
+              - kind: function_definition
+              - kind: lambda
+    - all:
+      - any:
+        - pattern: StreamingResponse($FILE)
+        - pattern: StreamingResponse($FILE, $$$REST)
+      - inside:
+          kind: return_statement
+          stopBy: neighbor
+      - inside:
+          pattern:
+            selector: with_statement
+            context: |-
+              with open($$$OPEN_ARGS) as $FILE:
+                  $$$BODY
+          stopBy:
+            any:
+            - kind: function_definition
+            - kind: lambda
+founderImpact: Interrupted downloads can retain file handles, while prematurely closed files can make downloads
+  fail immediately.
+causalWhy: A response retaining a raw open file needs an effective lifecycle owner to close it after termination.
+  Missing cleanup can retain descriptors while interrupted response objects remain referenced. Route-level with/finally
+  closes returned files before deferred streaming. FileResponse owns opening/closing. BackgroundTask(file.close)
+  alone can be bypassed by send errors and is not treated as sufficient ownership. A narrow try/finally pattern
+  that constructs and executes the response before closing the same file suppresses a lexical match. This is syntactic
+  recognition, not whole-program lifecycle or cancellation proof.
+prescribedFix:
+  before: |
+    from fastapi.responses import StreamingResponse
+
+    def download(filename):
+        file = open(filename, "rb")
+        return StreamingResponse(file, media_type="application/octet-stream")
+  after: |
+    from fastapi.responses import FileResponse
+
+    def download(filename):
+        return FileResponse(filename, media_type="application/octet-stream")
+guardrails:
+  prohibitedModifications:
+  - Do not put a deferred StreamingResponse return inside route-level with open or finally that closes its file
+    before consumption.
+  - Preserve path validation, authorization, streaming chunking and media type; do not load the full file into memory.
+  - Do not assume a background task executes on every cancellation or send error; validate the deployed framework
+    lifecycle.
+  scope: 'Class A syntax candidate: inline open in StreamingResponse, same-function direct identifier open assignment
+    passed to StreamingResponse, or returning the same with-open handle. BackgroundTask registration alone does
+    not suppress. A narrow same-try constructor plus response.send(...) or await response(...) with finally file.close()
+    is recognized as owning the complete lifecycle. Returning a deferred response inside with/finally remains unsafe.
+    No alias/import identity, reassignment, ownership transfer, garbage-collection, inter-procedural or cancellation
+    proof.'
+  verificationDirective: Exercise complete, interrupted and send-error response lifecycles with real temporary file
+    handles. Assert closed handles without garbage collection and test the deployed ASGI/framework version separately.

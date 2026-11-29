@@ -1,0 +1,209 @@
+id: sec-2-ssrf-dynamic-url-python
+language: python
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- urlopen
+- requests
+- httpx
+matcher:
+  rule:
+    any:
+    - all:
+      - any:
+        - pattern: urllib.request.urlopen($$$ARGS)
+        - pattern: urlopen($$$ARGS)
+        - pattern: requests.get($$$ARGS)
+        - pattern: requests.post($$$ARGS)
+        - pattern: httpx.get($$$ARGS)
+      - has:
+          any:
+          - pattern: request.args
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.query_params
+          - pattern: request.params
+          stopBy: end
+    - all:
+      - any:
+        - pattern: requests.get($URL)
+        - pattern: requests.get($URL, $$$ARGS)
+        - pattern: requests.post($URL)
+        - pattern: requests.post($URL, $$$ARGS)
+        - pattern: urllib.request.urlopen($URL)
+        - pattern: urllib.request.urlopen($URL, $$$ARGS)
+        - pattern: urlopen($URL)
+        - pattern: urlopen($URL, $$$ARGS)
+        - pattern: httpx.get($URL)
+        - pattern: httpx.get($URL, $$$ARGS)
+        - pattern: httpx.post($URL)
+        - pattern: httpx.post($URL, $$$ARGS)
+      - inside:
+          kind: expression_statement
+          follows:
+            kind: expression_statement
+            has:
+              any:
+              - pattern: $URL = request.args.get($$$)
+              - pattern: $URL = request.args[$FIELD]
+              - pattern: $URL = request.GET.get($$$)
+              - pattern: $URL = request.GET[$FIELD]
+              - pattern: $URL = request.query_params.get($$$)
+              - pattern: $URL = request.query_params[$FIELD]
+              stopBy: neighbor
+            stopBy: end
+          stopBy: neighbor
+founderImpact: Attackers could make your service contact internal systems.
+causalWhy: A request-controlled URL can reach internal services if not restricted.
+prescribedFix:
+  before: "from http.server import BaseHTTPRequestHandler, HTTPServer\nfrom threading\
+    \ import Thread\nfrom urllib.request import urlopen\nfrom types import SimpleNamespace\n\
+    import sys\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self):\n  \
+    \      self.send_response(200); self.end_headers(); self.wfile.write(b\"LOCAL_ADMIN\"\
+    )\n    def log_message(self, *args): pass\nserver = HTTPServer((\"127.0.0.1\"\
+    , 0), Handler)\nthread = Thread(target=server.serve_forever, daemon=True); thread.start()\n\
+    try:\n    url = f\"http://127.0.0.1:{server.server_port}/admin\"\n    request\
+    \ = SimpleNamespace(args={\"url\": url})\n    with urlopen(request.args[\"url\"\
+    ], timeout=5) as response:\n        assert response.read() == b\"LOCAL_ADMIN\"\
+    \nfinally:\n    server.shutdown(); server.server_close(); thread.join()\nprint(\"\
+    FATAL_SSRF_LOOPBACK_ACCESSED\", file=sys.stderr)\nsys.exit(1)\n"
+  after: "import ipaddress, socket\nfrom urllib.parse import urlsplit\ndef resolve_public(url):\n\
+    \    u = urlsplit(url)\n    if u.scheme not in (\"http\", \"https\") or not u.hostname:\
+    \ raise ValueError(\"bad URL\")\n    addresses = {item[4][0] for item in socket.getaddrinfo(u.hostname,\
+    \ u.port or 80, type=socket.SOCK_STREAM)}\n    if any(not ipaddress.ip_address(ip).is_global\
+    \ for ip in addresses): raise ValueError(\"non-public address\")\n    return addresses\n\
+    try:\n    resolve_public(\"http://127.0.0.1/admin\")\nexcept ValueError as exc:\n\
+    \    assert str(exc) == \"non-public address\"\nelse:\n    raise AssertionError(\"\
+    loopback accepted\")\nassert \"8.8.8.8\" in resolve_public(\"http://8.8.8.8/\"\
+    )\nprint(\"resolved hosts and rejected loopback\")\n"
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate only: bindings, dataflow, reachability, validation, and
+    impact are not established; aliases and unsupported forms may be missed. Prior
+    or external validation is not resolved; direct matching does not prove a URL is
+    unvalidated. Bounded same-sibling assignment correlation is supported; reassignment
+    and binding identity are not resolved.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.
+---
+id: sec-2-ssrf-dynamic-url-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- fetch
+- axios
+- http
+- https
+matcher:
+  rule:
+    any:
+    - all:
+      - any:
+        - pattern: fetch($SOURCE)
+        - pattern: axios.get($SOURCE)
+        - pattern: axios.post($SOURCE)
+        - pattern: http.get($SOURCE)
+        - pattern: http.get($SOURCE, $$$EXTRA)
+        - pattern: http.request($SOURCE)
+        - pattern: http.request($SOURCE, $$$EXTRA)
+        - pattern: https.get($SOURCE)
+        - pattern: https.get($SOURCE, $$$EXTRA)
+        - pattern: https.request($SOURCE)
+        - pattern: https.request($SOURCE, $$$EXTRA)
+        - pattern: fetch($SOURCE, $$$EXTRA)
+        - pattern: axios.get($SOURCE, $$$EXTRA)
+        - pattern: axios.post($SOURCE, $$$EXTRA)
+      - has:
+          any:
+          - pattern: req.query
+          - pattern: req.body
+          - pattern: req.params
+          stopBy: end
+      - not:
+          inside:
+            all:
+            - any:
+              - kind: statement_block
+              - kind: expression_statement
+            - inside:
+                all:
+                - any:
+                  - pattern: if ($SOURCE === $LITERAL) { $$$BODY }
+                  - pattern: if ($SOURCE === $LITERAL) $STMT
+                  - pattern: if ($LITERAL === $SOURCE) { $$$BODY }
+                  - pattern: if ($LITERAL === $SOURCE) $STMT
+                - has:
+                    all:
+                    - pattern: $LITERAL
+                    - kind: string
+                    - not:
+                        regex: (?i)(169\.254\.169\.254|127\.0\.0\.1|localhost)
+                    stopBy: end
+                field: consequence
+                stopBy: neighbor
+            stopBy: end
+    - all:
+      - any:
+        - pattern: fetch($URL)
+        - pattern: fetch($URL, $$$ARGS)
+        - pattern: axios.get($URL)
+        - pattern: axios.get($URL, $$$ARGS)
+        - pattern: axios.post($URL)
+        - pattern: axios.post($URL, $$$ARGS)
+        - pattern: http.get($URL)
+        - pattern: http.get($URL, $$$ARGS)
+        - pattern: https.get($URL)
+        - pattern: https.get($URL, $$$ARGS)
+        - pattern: http.request($URL)
+        - pattern: http.request($URL, $$$ARGS)
+        - pattern: https.request($URL)
+        - pattern: https.request($URL, $$$ARGS)
+      - inside:
+          all:
+          - any:
+            - kind: expression_statement
+            - kind: lexical_declaration
+            - kind: return_statement
+          - follows:
+              any:
+              - pattern: const $URL = req.query.$FIELD
+              - pattern: let $URL = req.query.$FIELD
+              - pattern: const $URL = req.body.$FIELD
+              - pattern: let $URL = req.body.$FIELD
+              - pattern: const $URL = req.params.$FIELD
+              - pattern: let $URL = req.params.$FIELD
+              stopBy: end
+          stopBy: end
+founderImpact: Attackers could make your service contact internal systems.
+causalWhy: A request-controlled URL can reach internal services if not restricted.
+prescribedFix:
+  before: "import http from \"node:http\";\nconst server = http.createServer((req,\
+    \ res) => { res.end(\"LOCAL_METADATA\"); });\nawait new Promise(resolve => server.listen(0,\
+    \ \"127.0.0.1\", resolve));\ntry {\n  const url = \"http://127.0.0.1:\" + server.address().port\
+    \ + \"/latest/meta-data/\";\n  const req = { query: { url } };\n  const response\
+    \ = await fetch(req.query.url);\n  if (await response.text() !== \"LOCAL_METADATA\"\
+    ) throw new Error(\"request did not reach internal service\");\n  console.error(\"\
+    FATAL_SSRF_LOOPBACK_ACCESSED\");\n  process.exitCode = 1;\n} finally { await new\
+    \ Promise((resolve, reject) => server.close(e => e ? reject(e) : resolve()));\
+    \ }\n"
+  after: "import { lookup } from \"node:dns/promises\";\nfunction validate(raw) {\n\
+    \  const url = new URL(raw);\n  if (url.protocol !== \"https:\" || url.hostname\
+    \ !== \"8.8.8.8\" || url.port) throw new Error(\"host not allowlisted\");\n  return\
+    \ url;\n}\ntry { validate(\"http://169.254.169.254/latest/meta-data/\"); throw\
+    \ new Error(\"private host accepted\"); }\ncatch (e) { if (e.message !== \"host\
+    \ not allowlisted\") throw e; }\nconst approved = validate(\"https://8.8.8.8/path\"\
+    );\nconst resolved = await lookup(approved.hostname);\nif (resolved.address !==\
+    \ \"8.8.8.8\") throw new Error(\"validation failed\");\nconsole.log(\"validated\
+    \ allowlist and resolved approved address\");\n"
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidates: direct request members and same-sibling const/let URL
+    assignments into named HTTP sinks. Equality exclusions do not suppress literals
+    containing 169.254.169.254, 127.0.0.1 or localhost (case-insensitive). This is
+    a conservative literal check, not IP, DNS, binding or validation analysis; other
+    private URLs and encodings can still be suppressed.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.

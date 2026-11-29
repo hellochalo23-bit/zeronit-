@@ -1,0 +1,178 @@
+id: logic-4-python
+language: python
+category: DATA_CORRUPTION
+severity: HIGH
+markerToken: for
+markerTokens:
+- for
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: "for $ITEM in $COL:\n    $COL.remove($ITEM)"
+        strictness: cst
+    - pattern:
+        context: "for $KEY in $COL:\n    del $COL[$KEY]"
+        strictness: cst
+    - pattern:
+        context: "for $KEY in $COL:\n    $COL.pop($KEY)"
+        strictness: cst
+  constraints:
+    COL:
+      kind: identifier
+founderImpact: A cleanup pass can leave work unprocessed or abort the request.
+causalWhy: The loop advances through the same collection whose size changes. Built-in
+  lists/arrays can skip entries and dict/set iterators can raise on a size change.
+prescribedFix:
+  before: "items=[1,2,3,4]\nfor item in items:\n    items.remove(item)\nraise SystemExit(1\
+    \ if items else 0)\n"
+  after: "items=[1,2,3,4]\nfor item in items.copy():\n    items.remove(item)\nraise\
+    \ SystemExit(1 if items else 0)\n"
+test_broken: "items=[1,2,3,4]\nfor item in items:\n    items.remove(item)\nraise SystemExit(1\
+  \ if items else 0)\n"
+test_clean: "items=[1,2,3,4]\nfor item in items.copy():\n    items.remove(item)\n\
+  raise SystemExit(1 if items else 0)\n"
+guardrails:
+  scope: Single direct mutation loop bodies, identical captured collection and receiver;
+    copies, break/reset control flow, aliases and custom iterator semantics are excluded
+    from the witness. No general type/reachability proof. Iterable and receiver must
+    be the same identifier; repeated literals, calls and getters are excluded because
+    textual equality does not prove object identity.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5
+---
+id: logic-4-typescript
+language: typescript
+category: DATA_CORRUPTION
+severity: HIGH
+markerToken: for
+markerTokens:
+- for
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: for (const $ITEM of $COL) { $COL.splice(0, 1); }
+        strictness: cst
+    - pattern:
+        context: for (const $ITEM of $COL) { $COL.pop(); }
+        strictness: cst
+    - pattern:
+        context: for (const $INDEX in $COL) { $COL.splice($INDEX, 1); }
+        strictness: cst
+    - pattern:
+        context: for (const $ITEM of $COL) { $COL.splice(0, 1) }
+        strictness: cst
+    - pattern:
+        context: for (const $ITEM of $COL) { $COL.pop() }
+        strictness: cst
+    - pattern:
+        context: for (const $INDEX in $COL) { $COL.splice($INDEX, 1) }
+        strictness: cst
+  constraints:
+    COL:
+      kind: identifier
+founderImpact: A cleanup pass can leave work unprocessed or abort the request.
+causalWhy: The loop advances through the same collection whose size changes. Built-in
+  lists/arrays can skip entries and dict/set iterators can raise on a size change.
+prescribedFix:
+  before: 'const items=[1,2,3,4]; for(const item of items){items.splice(0,1);} if(items.length)process.exit(1);
+
+    '
+  after: 'const items=[1,2,3,4]; for(const item of [...items]){items.splice(0,1);}
+    if(items.length)process.exit(1);
+
+    '
+test_broken: 'const items=[1,2,3,4]; for(const item of items){items.splice(0,1);}
+  if(items.length)process.exit(1);
+
+  '
+test_clean: 'const items=[1,2,3,4]; for(const item of [...items]){items.splice(0,1);}
+  if(items.length)process.exit(1);
+
+  '
+guardrails:
+  scope: Single direct mutation loop bodies, identical captured collection and receiver;
+    copies, break/reset control flow, aliases and custom iterator semantics are excluded
+    from the witness. No general type/reachability proof. Iterable and receiver must
+    be the same identifier; repeated literals, calls and getters are excluded because
+    textual equality does not prove object identity.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5
+---
+id: logic-4-javascript
+language: javascript
+category: DATA_CORRUPTION
+severity: HIGH
+markerToken: for
+markerTokens:
+- for
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: for (const $ITEM of $COL) { $COL.splice(0, 1); }
+        strictness: cst
+    - pattern:
+        context: for (const $ITEM of $COL) { $COL.pop(); }
+        strictness: cst
+    - pattern:
+        context: for (const $INDEX in $COL) { $COL.splice($INDEX, 1); }
+        strictness: cst
+    - pattern:
+        context: for (const $ITEM of $COL) { $COL.splice(0, 1) }
+        strictness: cst
+    - pattern:
+        context: for (const $ITEM of $COL) { $COL.pop() }
+        strictness: cst
+    - pattern:
+        context: for (const $INDEX in $COL) { $COL.splice($INDEX, 1) }
+        strictness: cst
+  constraints:
+    COL:
+      kind: identifier
+founderImpact: A cleanup pass can leave work unprocessed or abort the request.
+causalWhy: The loop advances through the same collection whose size changes. Built-in
+  lists/arrays can skip entries and dict/set iterators can raise on a size change.
+prescribedFix:
+  before: 'const items=[1,2,3,4]; for(const item of items){items.splice(0,1);} if(items.length)process.exit(1);
+
+    '
+  after: 'const items=[1,2,3,4]; for(const item of [...items]){items.splice(0,1);}
+    if(items.length)process.exit(1);
+
+    '
+test_broken: 'const items=[1,2,3,4]; for(const item of items){items.splice(0,1);}
+  if(items.length)process.exit(1);
+
+  '
+test_clean: 'const items=[1,2,3,4]; for(const item of [...items]){items.splice(0,1);}
+  if(items.length)process.exit(1);
+
+  '
+guardrails:
+  scope: Single direct mutation loop bodies, identical captured collection and receiver;
+    copies, break/reset control flow, aliases and custom iterator semantics are excluded
+    from the witness. No general type/reachability proof. Iterable and receiver must
+    be the same identifier; repeated literals, calls and getters are excluded because
+    textual equality does not prove object identity.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5

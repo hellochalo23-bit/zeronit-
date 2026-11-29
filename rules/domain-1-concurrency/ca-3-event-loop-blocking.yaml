@@ -1,0 +1,207 @@
+id: ca3-event-loop-blocking-python
+language: "python"
+category: FATAL_CRASH
+severity: HIGH
+markerTokens:
+  - "time.sleep"
+matcher:
+  rule:
+    pattern: time.sleep($$$ARGS)
+    inside:
+      pattern: |
+        async def $NAME($$$PARAMS):
+            $$$BODY
+      stopBy:
+        any:
+          - kind: function_definition
+          - kind: lambda
+founderImpact: "A blocking call in one request can delay other customers and health checks that need the same server event loop."
+causalWhy: "time.sleep blocks the thread that runs asyncio's event loop instead of suspending only the current coroutine, so other ready tasks cannot run until the call returns."
+prescribedFix:
+  before: |
+    import time
+
+    async def handle_request(delay):
+        time.sleep(delay)
+  after: |
+    import asyncio
+    import time
+
+    async def handle_request(delay):
+        await asyncio.to_thread(time.sleep, delay)
+guardrails:
+  prohibitedModifications:
+    - "Do not change the handler parameters, return behavior, or surrounding error handling."
+    - "Do not move work to another process or rewrite the handler without evidence that thread offloading is unsafe."
+  scope: "Match a direct time.sleep(...) call in an async def, stopping at nested function_definition and lambda nodes. Import aliases, from-import aliases, and shadowed time bindings are not resolved; blocking work hidden behind a synchronous helper is outside this direct-call rule."
+  verificationDirective: "Exercise the affected handler with a concurrent health check and confirm the health check runs while the blocking operation is in progress."
+---
+id: ca3-event-loop-blocking-javascript
+language: "javascript"
+category: FATAL_CRASH
+severity: HIGH
+markerTokens:
+  - "readFileSync"
+matcher:
+  rule:
+    all:
+      - any:
+          - pattern: readFileSync($$$ARGS)
+          - pattern: fs.readFileSync($$$ARGS)
+          - pattern: $FS.readFileSync($$$ARGS)
+      - not:
+          any:
+            - pattern: mock.readFileSync($$$ARGS)
+            - pattern: stub.readFileSync($$$ARGS)
+            - pattern: fakeFs.readFileSync($$$ARGS)
+      - inside:
+          any:
+            - pattern: http.createServer($$$)
+            - pattern: createServer($$$)
+            - pattern: https.createServer($$$)
+            - pattern: $APP.get($$$)
+            - pattern: $APP.post($$$)
+            - pattern: $APP.put($$$)
+            - pattern: $APP.delete($$$)
+            - pattern: $APP.patch($$$)
+            - pattern: $APP.use($$$)
+            - pattern: $ROUTER.get($$$)
+            - pattern: $ROUTER.post($$$)
+            - pattern: $ROUTER.use($$$)
+            - pattern: $FASTIFY.get($$$)
+            - pattern: $FASTIFY.post($$$)
+            - pattern: |
+                export const GET = async ($$$PARAMS) => {
+                  $$$BODY
+                }
+            - pattern: |
+                export const POST = async ($$$PARAMS) => {
+                  $$$BODY
+                }
+          stopBy: end
+founderImpact: "A blocking call in one request can delay other customers and health checks that need the same server event loop."
+causalWhy: "readFileSync runs synchronously on Node's event-loop thread, so an async handler cannot yield to other requests or callbacks until the file read finishes."
+prescribedFix:
+  before: |
+    import http from "node:http";
+    import { readFileSync } from "node:fs";
+
+    const server = http.createServer(async (req, res) => {
+      const data = readFileSync("template.html", "utf8");
+      res.end(data);
+    });
+  after: |
+    import http from "node:http";
+    import { readFile } from "node:fs/promises";
+
+    const server = http.createServer(async (req, res) => {
+      const data = await readFile("template.html", "utf8");
+      res.end(data);
+    });
+guardrails:
+  prohibitedModifications:
+    - "Do not change the handler parameters, response contract, or surrounding error handling."
+    - "Do not replace the route with a synchronous handler or suppress the finding with a broad scanner exclusion."
+  scope: "Candidate readFileSync calls, including arbitrary member receivers, inside listed route-like call shapes or exported async GET/POST arrows; TypeScript additionally supports typed arrow and function forms. Receivers named mock, stub, and fakeFs are excluded by syntax, including real fs bindings with those names. This syntax does not establish that a receiver is Node fs or an HTTP router, execution reachability, a request context, or an outage; named handlers, renamed imported functions, nested helpers, and other forms require separate analysis."
+  verificationDirective: "Run the affected route with concurrent requests and a health check, then confirm the asynchronous file API allows the other callback to run during the read."
+---
+id: ca3-event-loop-blocking-typescript
+language: "typescript"
+category: FATAL_CRASH
+severity: HIGH
+markerTokens:
+  - "readFileSync"
+matcher:
+  rule:
+    all:
+      - any:
+          - pattern: readFileSync($$$ARGS)
+          - pattern: fs.readFileSync($$$ARGS)
+          - pattern: $FS.readFileSync($$$ARGS)
+      - not:
+          any:
+            - pattern: mock.readFileSync($$$ARGS)
+            - pattern: stub.readFileSync($$$ARGS)
+            - pattern: fakeFs.readFileSync($$$ARGS)
+      - inside:
+          any:
+            - pattern: http.createServer($$$)
+            - pattern: createServer($$$)
+            - pattern: https.createServer($$$)
+            - pattern: $APP.get($$$)
+            - pattern: $APP.post($$$)
+            - pattern: $APP.put($$$)
+            - pattern: $APP.delete($$$)
+            - pattern: $APP.patch($$$)
+            - pattern: $APP.use($$$)
+            - pattern: $ROUTER.get($$$)
+            - pattern: $ROUTER.post($$$)
+            - pattern: $ROUTER.use($$$)
+            - pattern: $FASTIFY.get($$$)
+            - pattern: $FASTIFY.post($$$)
+            - pattern: |
+                export const GET = async ($$$PARAMS) => {
+                  $$$BODY
+                }
+            - pattern: |
+                export const POST = async ($$$PARAMS) => {
+                  $$$BODY
+                }
+            - pattern: |
+                export const GET = async ($$$PARAMS): $TYPE => {
+                  $$$BODY
+                }
+            - pattern: |
+                export const GET: $TYPE = async ($$$PARAMS) => {
+                  $$$BODY
+                }
+            - pattern: |
+                export const POST = async ($$$PARAMS): $TYPE => {
+                  $$$BODY
+                }
+            - pattern: |
+                export const POST: $TYPE = async ($$$PARAMS) => {
+                  $$$BODY
+                }
+            - pattern: |
+                export async function GET($$$PARAMS): $TYPE {
+                  $$$BODY
+                }
+            - pattern: |
+                export async function GET($$$PARAMS) {
+                  $$$BODY
+                }
+            - pattern: |
+                export async function POST($$$PARAMS): $TYPE {
+                  $$$BODY
+                }
+            - pattern: |
+                export async function POST($$$PARAMS) {
+                  $$$BODY
+                }
+          stopBy: end
+founderImpact: "A blocking call in one request can delay other customers and health checks that need the same server event loop."
+causalWhy: "readFileSync runs synchronously on Node's event-loop thread, so a TypeScript async handler cannot yield to other requests or callbacks until the file read finishes."
+prescribedFix:
+  before: |
+    import http from "node:http";
+    import { readFileSync } from "node:fs";
+
+    const server = http.createServer(async (req, res) => {
+      const data = readFileSync("template.html", "utf8");
+      res.end(data);
+    });
+  after: |
+    import http from "node:http";
+    import { readFile } from "node:fs/promises";
+
+    const server = http.createServer(async (req, res) => {
+      const data = await readFile("template.html", "utf8");
+      res.end(data);
+    });
+guardrails:
+  prohibitedModifications:
+    - "Do not change the handler parameters, return type, or surrounding error handling."
+    - "Do not replace the route with a synchronous handler or suppress the finding with a broad scanner exclusion."
+  scope: "Candidate readFileSync calls, including arbitrary member receivers, inside listed route-like call shapes or exported async GET/POST arrows; TypeScript additionally supports typed arrow and function forms. Receivers named mock, stub, and fakeFs are excluded by syntax, including real fs bindings with those names. This syntax does not establish that a receiver is Node fs or an HTTP router, execution reachability, a request context, or an outage; named handlers, renamed imported functions, nested helpers, and other forms require separate analysis."
+  verificationDirective: "Run the affected route with concurrent requests and a health check, then confirm the asynchronous file API allows the other callback to run during the read."

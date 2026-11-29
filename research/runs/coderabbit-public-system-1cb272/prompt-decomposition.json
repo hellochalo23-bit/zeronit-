@@ -1,0 +1,61 @@
+{
+  "sub_questions": [
+    "Where is historical source code and what did the first reviewer do?",
+    "What public documentation describes current architecture and infrastructure?",
+    "How did the founders manage rollout, adoption, evaluation, and releases?",
+    "What does independent research establish and what is still undocumented?"
+  ],
+  "entities": [
+    {
+      "name": "CodeRabbit",
+      "type": "product and company",
+      "required_fields": [
+        "public artifacts",
+        "implementation history",
+        "operating practices"
+      ]
+    }
+  ],
+  "required_formats": [
+    "annotated source map"
+  ],
+  "required_sections": [],
+  "required_section_headings": [
+    "## Early source and launch",
+    "## Review architecture and infrastructure",
+    "## Engineering management and evaluation",
+    "## Independent evidence and open questions",
+    "## Implications for ZeroNit"
+  ],
+  "time_horizons": [
+    "2023 through 2026-11-11"
+  ],
+  "time_periods": [
+    {
+      "period": "2023",
+      "type": "early product",
+      "primary_source": "source and launch posts",
+      "issuer": "CodeRabbit"
+    },
+    {
+      "period": "2024–2026",
+      "type": "production evolution",
+      "primary_source": "company and partner engineering records",
+      "issuer": "CodeRabbit and platform partners"
+    }
+  ],
+  "scope_conditions": [
+    "Public documents and reproducible source artifacts",
+    "Emphasis on building and running the review product",
+    "No requirement to reproduce private implementation"
+  ],
+  "pipeline_tier": "light",
+  "response_format": "short",
+  "citation_style": "inline",
+  "levers": {
+    "register": "survey",
+    "register_confidence": "high",
+    "domain_notes": "Timestamp product surfaces and qualify interested-party claims.",
+    "inference_depth": "standard"
+  }
+}

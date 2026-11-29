@@ -1,0 +1,209 @@
+id: ca-4-floating-promise
+language: javascript
+category: DATA_CORRUPTION
+severity: HIGH
+
+markerTokens:
+  - "new Promise"
+  - "http.createServer"
+
+matcher:
+  rule:
+    all:
+      - pattern:
+          context: |
+            $PROMISE_FN($$$CALL_ARGS);
+          selector: expression_statement
+      - inside:
+          all:
+            - kind: arrow_function
+            - inside:
+                pattern:
+                  context: |
+                    http.createServer(($REQUEST, $RESPONSE) => {
+                      $$$HANDLER_BODY
+                    })
+                  selector: call_expression
+                stopBy:
+                  any:
+                    - kind: function_declaration
+                    - kind: function_expression
+                    - kind: arrow_function
+                    - kind: method_definition
+                    - kind: generator_function_declaration
+                    - kind: generator_function
+          stopBy:
+            any:
+              - kind: function_declaration
+              - kind: function_expression
+              - kind: arrow_function
+              - kind: method_definition
+              - kind: generator_function_declaration
+              - kind: generator_function
+      - inside:
+          kind: program
+          has:
+            pattern:
+              context: |
+                function $PROMISE_FN($$$DECL_PARAMS) {
+                  return new Promise($$$PROMISE_ARGS);
+                }
+              selector: function_declaration
+            stopBy: end
+          stopBy: end
+
+founderImpact: "A rejected request-side effect can escape error handling, terminate the Node process, and interrupt customer traffic."
+
+causalWhy: >-
+  The captured direct call discards the value returned by a same-file function whose body directly returns new Promise, so a later rejection is not connected to the HTTP handler or its synchronous try/catch and can become an unhandled rejection; Node configurations that turn unhandled rejections into uncaught exceptions can terminate the process. The matcher covers only a bare expression-statement call inside an arrow callback passed directly to http.createServer and a same-file function declaration that directly returns new Promise. It does not prove identifier binding, a reachable rejection, or whether dropping the result is intentional, and it excludes nested callback bodies, Express or Next.js routes, imported APIs, aliases, wrappers, async-function return forms, and TypeScript return annotations; verify these boundaries before treating a match as a defect.
+
+prescribedFix:
+  before: |
+    import http from "node:http";
+
+    function writeAudit(path) {
+      return new Promise((resolve, reject) => reject(new Error("audit failed")));
+    }
+
+    const server = http.createServer((request, response) => {
+      response.writeHead(202);
+      response.end("accepted");
+      writeAudit(request.url);
+    });
+  after: |
+    import http from "node:http";
+
+    function writeAudit(path) {
+      return new Promise((resolve, reject) => reject(new Error("audit failed")));
+    }
+
+    function reportAuditFailure(error) {
+      console.error("audit failed", error);
+    }
+
+    const server = http.createServer((request, response) => {
+      response.writeHead(202);
+      response.end("accepted");
+      void writeAudit(request.url).catch(reportAuditFailure);
+    });
+
+guardrails:
+  prohibitedModifications:
+    - "Do not infer Promise behavior from names such as audit, telemetry, save, or write."
+    - "Do not treat this syntax candidate as proof of identifier resolution, a rejection path, or a production outage; verify binding, shadowing, reassignment, and rejection policy."
+    - "Do not add an empty catch or silently swallow an error that is part of the request contract."
+    - "Do not change response timing or the HTTP contract; if the side effect is required before success, await it and route failures through the existing handler policy."
+    - "Do not characterize void alone as rejection handling; this matcher only excludes the void-wrapped shape and does not establish safety for it."
+    - "Do not flag awaited calls protected by a local catch or calls with an attached catch; a returned or uncaught awaited Promise from a Node http callback may still escape Node\x27s callback contract and is a documented exclusion, not proof of safety."
+    - "Do not generalize this JavaScript matcher to Express or Next.js routes, aliases, imported Promise APIs, wrappers, or other Promise-return forms."
+  scope: "SURGICAL_BLOCK_REPLACE"
+  verificationDirective: "Compile the exported matcher with ast-grep 0.51.0; require one candidate in the supplied broken Node HTTP fixture and none in its fixed fixture or the negative controls. Confirm the direct call is enclosed by the nearest lexical function boundary and that this boundary is the registered http.createServer arrow callback, not a nested callback. Before reporting a defect, resolve the captured identifier to the matched same-file function declaration, check shadowing or reassignment, confirm that its returned Promise can reject and that the call is not intentionally fire-and-forget, then reproduce the rejection path under the project's Node unhandled-rejection configuration and verify the chosen fix preserves the handler's response contract. A zero match for a bare void promise, a returned Promise, an await outside a local catch, or work in a nested callback is a known exclusion, not evidence that the rejection is handled."
+---
+id: ca-4-floating-promise-typescript
+language: typescript
+category: DATA_CORRUPTION
+severity: HIGH
+
+markerTokens:
+  - "new Promise"
+  - "http.createServer"
+
+matcher:
+  rule:
+    all:
+      - pattern:
+          context: |
+            $PROMISE_FN($$$CALL_ARGS);
+          selector: expression_statement
+      - inside:
+          all:
+            - kind: arrow_function
+            - inside:
+                pattern:
+                  context: |
+                    http.createServer(($REQUEST, $RESPONSE) => {
+                      $$$HANDLER_BODY
+                    })
+                  selector: call_expression
+                stopBy:
+                  any:
+                    - kind: function_declaration
+                    - kind: function_expression
+                    - kind: arrow_function
+                    - kind: method_definition
+                    - kind: generator_function_declaration
+                    - kind: generator_function
+          stopBy:
+            any:
+              - kind: function_declaration
+              - kind: function_expression
+              - kind: arrow_function
+              - kind: method_definition
+              - kind: generator_function_declaration
+              - kind: generator_function
+      - inside:
+          kind: program
+          has:
+            any:
+              - pattern:
+                  context: |
+                    function $PROMISE_FN($$$DECL_PARAMS) {
+                      return new Promise($$$PROMISE_ARGS);
+                    }
+                  selector: function_declaration
+              - pattern:
+                  context: |
+                    function $PROMISE_FN($$$DECL_PARAMS): Promise<$RETURN_TYPE> {
+                      return new Promise($$$PROMISE_ARGS);
+                    }
+                  selector: function_declaration
+            stopBy: end
+          stopBy: end
+
+founderImpact: "A rejected request-side effect can escape error handling, terminate the Node process, and interrupt customer traffic."
+
+causalWhy: >-
+  The captured direct call discards the value returned by a same-file function whose body directly returns new Promise, so a later rejection is not connected to the HTTP handler or its synchronous try/catch and can become an unhandled rejection; Node configurations that turn unhandled rejections into uncaught exceptions can terminate the process. The TypeScript matcher covers only a bare expression-statement call inside an arrow callback passed directly to http.createServer and a same-file function declaration that directly returns new Promise, with or without a Promise return annotation. It does not prove identifier binding, a reachable rejection, or whether dropping the result is intentional, and it excludes nested callback bodies, Express or Next.js routes, imported APIs, aliases, wrappers, and async-function return forms; verify these boundaries before treating a match as a defect.
+
+prescribedFix:
+  before: |
+    import http from "node:http";
+
+    function writeAudit(path: string): Promise<void> {
+      return new Promise((resolve, reject) => reject(new Error("audit failed")));
+    }
+
+    const server = http.createServer((request, response) => {
+      response.writeHead(202);
+      response.end("accepted");
+      writeAudit(request.url ?? "/");
+    });
+  after: |
+    import http from "node:http";
+
+    function writeAudit(path: string): Promise<void> {
+      return new Promise((resolve, reject) => reject(new Error("audit failed")));
+    }
+
+    function reportAuditFailure(error: unknown): void {
+      console.error("audit failed", error);
+    }
+
+    const server = http.createServer((request, response) => {
+      response.writeHead(202);
+      response.end("accepted");
+      void writeAudit(request.url ?? "/").catch(reportAuditFailure);
+    });
+
+guardrails:
+  prohibitedModifications:
+    - "Do not infer Promise behavior from names such as audit, telemetry, save, or write."
+    - "Do not treat this syntax candidate as proof of identifier resolution, a rejection path, or a production outage; verify binding, shadowing, reassignment, and rejection policy."
+    - "Do not add an empty catch or silently swallow an error that is part of the request contract."
+    - "Do not change response timing or the HTTP contract; if the side effect is required before success, await it and route failures through the existing handler policy."
+    - "Do not characterize void alone as rejection handling; this matcher only excludes the void-wrapped shape and does not establish safety for it."
+    - "Do not flag awaited calls protected by a local catch or calls with an attached catch; a returned or uncaught awaited Promise from a Node http callback may still escape Node\x27s callback contract and is a documented exclusion, not proof of safety."
+    - "Do not generalize this TypeScript matcher to Express or Next.js routes, aliases, imported Promise APIs, wrappers, or other Promise-return forms."
+  scope: "SURGICAL_BLOCK_REPLACE"
+  verificationDirective: "Compile the exported matcher with ast-grep 0.51.0; require one candidate in the supplied broken Node HTTP fixture and none in its fixed fixture or the negative controls. Confirm the direct call is enclosed by the nearest lexical function boundary and that this boundary is the registered http.createServer arrow callback, not a nested callback. Before reporting a defect, resolve the captured identifier to the matched same-file function declaration, check shadowing or reassignment, confirm that its returned Promise can reject and that the call is not intentionally fire-and-forget, then reproduce the rejection path under the project's Node unhandled-rejection configuration and verify the chosen fix preserves the handler's response contract. A zero match for a bare void promise, a returned Promise, an await outside a local catch, or work in a nested callback is a known exclusion, not evidence that the rejection is handled."
+

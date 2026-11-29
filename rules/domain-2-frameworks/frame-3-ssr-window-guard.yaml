@@ -1,0 +1,3170 @@
+id: frame-3-ssr-window-guard-typescript
+language: typescript
+category: FATAL_CRASH
+severity: CRITICAL
+markerTokens:
+- window
+- document
+- localStorage
+- sessionStorage
+matcher:
+  rule:
+    all:
+    - all:
+      - pattern: $BROWSER.$PROP
+      - has:
+          all:
+          - kind: identifier
+          - regex: ^(?:window|document|localStorage|sessionStorage)$
+          field: object
+    - any:
+      - inside:
+          all: &id001
+          - kind: program
+          - has:
+              any:
+              - all:
+                - kind: expression_statement
+                - has:
+                    all:
+                    - kind: string
+                    - regex: ^(?:"use client"|'use client')$
+                - not:
+                    follows:
+                      not:
+                        any:
+                        - all:
+                          - kind: expression_statement
+                          - has:
+                              kind: string
+                        - kind: comment
+                        - regex: ^\{$
+                      stopBy: end
+              - all:
+                - kind: import_statement
+                - has:
+                    all:
+                    - kind: string
+                    - regex: ^(?:"react"|'react')$
+                    field: source
+          stopBy: &id003
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: generator_function
+            - kind: generator_function_declaration
+            - kind: method_definition
+            - kind: class_static_block
+            - kind: class_body
+      - inside:
+          all:
+          - kind: statement_block
+          - inside:
+              any:
+              - all:
+                - kind: function_declaration
+                - has:
+                    all: &id002
+                    - kind: identifier
+                    - regex: ^[A-Z]
+                    field: name
+                - inside:
+                    all:
+                    - kind: export_statement
+                    - inside:
+                        all: *id001
+              - all:
+                - kind: arrow_function
+                - inside:
+                    all:
+                    - kind: variable_declarator
+                    - has:
+                        all: *id002
+                        field: name
+                    - inside:
+                        all:
+                        - kind: lexical_declaration
+                        - inside:
+                            all:
+                            - kind: export_statement
+                            - inside:
+                                all: *id001
+              field: body
+          stopBy: *id003
+    - not:
+        any:
+        - inside:
+            all: &id004
+            - kind: if_statement
+            - has:
+                all:
+                - kind: parenthesized_expression
+                - has:
+                    all: &id005
+                    - pattern: typeof $BROWSER !== $UNDEFINED
+                    - has:
+                        all:
+                        - kind: string
+                        - regex: ^(?:"undefined"|'undefined')$
+                        field: right
+                field: condition
+            field: consequence
+        - inside:
+            inside:
+              all: *id004
+              field: consequence
+            stopBy: end
+        - inside:
+            all: &id006
+            - kind: binary_expression
+            - pattern: $LEFT && $RIGHT
+            - has:
+                all: *id005
+                field: left
+            field: right
+        - inside:
+            inside:
+              all: *id006
+              field: right
+            stopBy: end
+    - not:
+        inside:
+          all:
+          - any:
+            - kind: return_statement
+            - kind: expression_statement
+            - kind: lexical_declaration
+          - inside:
+              kind: statement_block
+          - follows:
+              all:
+              - kind: if_statement
+              - has:
+                  all:
+                  - kind: parenthesized_expression
+                  - has:
+                      all:
+                      - pattern: typeof $BROWSER === $UNDEFINED
+                      - has:
+                          all:
+                          - kind: string
+                          - regex: ^(?:"undefined"|'undefined')$
+                          field: right
+                  field: condition
+              - has:
+                  any:
+                  - any: &id007
+                    - kind: return_statement
+                    - kind: throw_statement
+                  - all:
+                    - kind: statement_block
+                    - has:
+                        any: *id007
+                  field: consequence
+              stopBy: end
+          stopBy:
+            any:
+            - *id003
+            - kind: statement_block
+    - not:
+        inside:
+          kind: program
+          has:
+            any:
+            - pattern: import { $BROWSER } from $SOURCE
+            - pattern: import { $ORIGINAL as $BROWSER } from $SOURCE
+            - pattern: import $BROWSER from $SOURCE
+            stopBy: end
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: if_statement
+          - has:
+              field: condition
+              kind: parenthesized_expression
+              has:
+                kind: identifier
+          field: consequence
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: binary_expression
+          - pattern: $LEFT && $RIGHT
+          - has:
+              all:
+              - any:
+                - all: *id005
+                - has:
+                    all: *id005
+                    stopBy: end
+              - not:
+                  any:
+                  - pattern: $A || $B
+                  - kind: ternary_expression
+                  - has:
+                      any:
+                      - pattern: $A || $B
+                      - kind: ternary_expression
+                      stopBy: end
+              field: left
+          field: right
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: program
+          - has:
+              pattern: import $DOM from $SOURCE
+              has:
+                field: source
+                regex: ^[\"']react-dom[\"']$
+              stopBy: end
+          - has:
+              kind: expression_statement
+              has:
+                pattern: $DOM.render($$$ARGS)
+          - not:
+              has:
+                kind: export_statement
+          stopBy: end
+    - not:
+        any:
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: $FLAG && $RIGHT
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: &id009
+                      - kind: function_declaration
+                      - kind: function_expression
+                      - kind: arrow_function
+                      - kind: method_definition
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = useState(false);
+                  - not:
+                      has:
+                        all: &id011
+                        - pattern: $SET
+                        - not:
+                            inside:
+                              kind: array_pattern
+                        - not:
+                            inside:
+                              all: &id008
+                              - kind: arrow_function
+                              - inside:
+                                  kind: arguments
+                                  inside:
+                                    pattern: useEffect($EFFECT, $$$EFFECT_DEPS)
+                              - inside:
+                                  kind: program
+                                  has:
+                                    any:
+                                    - pattern: import { $$$BEFORE_USEEFFECT, useEffect, $$$AFTER_USEEFFECT
+                                        } from "react";
+                                    - pattern: import { $$$BEFORE_USEEFFECT, useEffect } from "react";
+                                    - pattern: import { useEffect, $$$AFTER_USEEFFECT } from "react";
+                                    - pattern: import { useEffect } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USEEFFECT, useEffect,
+                                        $$$AFTER_USEEFFECT } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USEEFFECT, useEffect
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useEffect, $$$AFTER_USEEFFECT
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useEffect } from "react";
+                                    stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                        - not:
+                            inside:
+                              all:
+                              - kind: arrow_function
+                              - inside:
+                                  kind: arguments
+                                  inside:
+                                    all:
+                                    - pattern: useCallback($CALLBACK, $$$DEPS)
+                                    - inside:
+                                        kind: variable_declarator
+                                        field: value
+                                        inside:
+                                          pattern: const $UPDATE = useCallback($CALLBACK, $$$DEPS);
+                              - inside:
+                                  kind: program
+                                  has:
+                                    any:
+                                    - pattern: import { $$$BEFORE_USECALLBACK, useCallback, $$$AFTER_USECALLBACK
+                                        } from "react";
+                                    - pattern: import { $$$BEFORE_USECALLBACK, useCallback } from "react";
+                                    - pattern: import { useCallback, $$$AFTER_USECALLBACK } from "react";
+                                    - pattern: import { useCallback } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USECALLBACK, useCallback,
+                                        $$$AFTER_USECALLBACK } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USECALLBACK, useCallback
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useCallback, $$$AFTER_USECALLBACK
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useCallback } from "react";
+                                    stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id012
+                        - pattern: const $UPDATE = useCallback($CALLBACK, $$$DEPS);
+                        - has:
+                            pattern: $SET
+                            stopBy: end
+                        - inside:
+                            kind: statement_block
+                            has:
+                              all:
+                              - pattern: $UPDATE
+                              - not:
+                                  inside:
+                                    kind: variable_declarator
+                                    field: name
+                              - not:
+                                  inside:
+                                    kind: array
+                                    inside:
+                                      kind: arguments
+                                      inside:
+                                        pattern: useEffect($DEPENDENCY_EFFECT, $DEPENDENCIES)
+                              - not:
+                                  inside:
+                                    all: *id008
+                                    stopBy: end
+                              stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id010
+                        - any:
+                          - kind: required_parameter
+                          - kind: optional_parameter
+                        - has:
+                            field: pattern
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import { $$$A, useState, $$$B } from "react";
+                        - pattern: import { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import { useState } from "react";
+                        - pattern: import $DEFAULT, { $$$A, useState, $$$B } from "react";
+                        - pattern: import $DEFAULT, { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import $DEFAULT, { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import $DEFAULT, { useState } from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: &id013
+                    any: *id009
+              field: right
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id010
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                    - not:
+                        inside:
+                          kind: type_annotation
+                          stopBy: end
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: '$FLAG ? $YES : $NO'
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id014
+                        - any:
+                          - kind: required_parameter
+                          - kind: optional_parameter
+                        - has:
+                            field: pattern
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import { $$$A, useState, $$$B } from "react";
+                        - pattern: import { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import { useState } from "react";
+                        - pattern: import $DEFAULT, { $$$A, useState, $$$B } from "react";
+                        - pattern: import $DEFAULT, { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import $DEFAULT, { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import $DEFAULT, { useState } from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: consequence
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id014
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                    - not:
+                        inside:
+                          kind: type_annotation
+                          stopBy: end
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: $FLAG && $RIGHT
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = React.useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = React.useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id015
+                        - any:
+                          - kind: required_parameter
+                          - kind: optional_parameter
+                        - has:
+                            field: pattern
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import React from "react";
+                        - pattern: import React from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: right
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id015
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                    - not:
+                        inside:
+                          kind: type_annotation
+                          stopBy: end
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: '$FLAG ? $YES : $NO'
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = React.useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = React.useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id016
+                        - any:
+                          - kind: required_parameter
+                          - kind: optional_parameter
+                        - has:
+                            field: pattern
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import React from "react";
+                        - pattern: import React from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: consequence
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id016
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                    - not:
+                        inside:
+                          kind: type_annotation
+                          stopBy: end
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+founderImpact: An unguarded browser-global read during rendering can fail a server-rendered page.
+causalWhy: Module initialization and React render functions can run on the server before browser globals
+  exist. React effects execute after the component mounts on the client.
+prescribedFix:
+  before: "'use client';\n\nexport default function Account() {\n  return window.location.origin;\n}\n"
+  after: "'use client';\nimport { useEffect, useState } from \"react\";\n\nexport default function Account()\
+    \ {\n  const [origin, setOrigin] = useState(\"\");\n  useEffect(() => setOrigin(window.location.origin),\
+    \ []);\n  return origin;\n}\n"
+guardrails:
+  scope: Matches direct browser-global member access in explicit React modules, exported PascalCase render
+    bodies, or exported JSX render functions. Recognizes typeof guards on the executing branch. Callback
+    invocation, browser-only loading, identifier shadowing, and hydration mismatches are outside the proof.
+    Also recognizes same-block early returns or throws when the same global is undefined. Imported browser-name
+    bindings and non-exporting explicit ReactDOM bootstrap modules are outside scope. Chained AND guards
+    are recognized; unknown identifier predicates are unclassified. Local false-initialized React state
+    gates are excluded only with no immediate setter reference; setter callbacks must be effects or memoized
+    callbacks used exclusively by effects. Unsupported setter flows remain classified.
+  prohibitedModifications:
+  - Keep the action or route contract and unrelated behavior intact.
+  - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Render on the server and confirm the initial client output matches before browser-only
+    effects run.
+---
+id: frame-3-ssr-window-guard-tsx
+language: tsx
+category: FATAL_CRASH
+severity: CRITICAL
+markerTokens:
+- window
+- document
+- localStorage
+- sessionStorage
+matcher:
+  rule:
+    all:
+    - all:
+      - pattern: $BROWSER.$PROP
+      - has:
+          all:
+          - kind: identifier
+          - regex: ^(?:window|document|localStorage|sessionStorage)$
+          field: object
+    - any:
+      - inside:
+          all: &id001
+          - kind: program
+          - has:
+              any:
+              - all:
+                - kind: expression_statement
+                - has:
+                    all:
+                    - kind: string
+                    - regex: ^(?:"use client"|'use client')$
+                - not:
+                    follows:
+                      not:
+                        any:
+                        - all:
+                          - kind: expression_statement
+                          - has:
+                              kind: string
+                        - kind: comment
+                        - regex: ^\{$
+                      stopBy: end
+              - all:
+                - kind: import_statement
+                - has:
+                    all:
+                    - kind: string
+                    - regex: ^(?:"react"|'react')$
+                    field: source
+          stopBy: &id002
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: generator_function
+            - kind: generator_function_declaration
+            - kind: method_definition
+            - kind: class_static_block
+            - kind: class_body
+      - inside:
+          all:
+          - kind: statement_block
+          - inside:
+              any:
+              - all:
+                - kind: function_declaration
+                - has:
+                    all: &id003
+                    - kind: identifier
+                    - regex: ^[A-Z]
+                    field: name
+                - any:
+                  - inside:
+                      all:
+                      - kind: export_statement
+                      - inside:
+                          all: *id001
+                  - all:
+                    - inside:
+                        all:
+                        - kind: export_statement
+                        - inside:
+                            kind: program
+                    - has:
+                        all:
+                        - kind: return_statement
+                        - has:
+                            any:
+                            - kind: jsx_element
+                            - kind: jsx_self_closing_element
+                            stopBy: *id002
+                        stopBy: *id002
+              - all:
+                - kind: arrow_function
+                - inside:
+                    all:
+                    - kind: variable_declarator
+                    - has:
+                        all: *id003
+                        field: name
+                    - inside:
+                        all:
+                        - kind: lexical_declaration
+                        - inside:
+                            all:
+                            - kind: export_statement
+                            - inside:
+                                all: *id001
+              field: body
+          stopBy: *id002
+    - not:
+        any:
+        - inside:
+            all: &id004
+            - kind: if_statement
+            - has:
+                all:
+                - kind: parenthesized_expression
+                - has:
+                    all: &id005
+                    - pattern: typeof $BROWSER !== $UNDEFINED
+                    - has:
+                        all:
+                        - kind: string
+                        - regex: ^(?:"undefined"|'undefined')$
+                        field: right
+                field: condition
+            field: consequence
+        - inside:
+            inside:
+              all: *id004
+              field: consequence
+            stopBy: end
+        - inside:
+            all: &id006
+            - kind: binary_expression
+            - pattern: $LEFT && $RIGHT
+            - has:
+                all: *id005
+                field: left
+            field: right
+        - inside:
+            inside:
+              all: *id006
+              field: right
+            stopBy: end
+    - not:
+        inside:
+          all:
+          - any:
+            - kind: return_statement
+            - kind: expression_statement
+            - kind: lexical_declaration
+          - inside:
+              kind: statement_block
+          - follows:
+              all:
+              - kind: if_statement
+              - has:
+                  all:
+                  - kind: parenthesized_expression
+                  - has:
+                      all:
+                      - pattern: typeof $BROWSER === $UNDEFINED
+                      - has:
+                          all:
+                          - kind: string
+                          - regex: ^(?:"undefined"|'undefined')$
+                          field: right
+                  field: condition
+              - has:
+                  any:
+                  - any: &id007
+                    - kind: return_statement
+                    - kind: throw_statement
+                  - all:
+                    - kind: statement_block
+                    - has:
+                        any: *id007
+                  field: consequence
+              stopBy: end
+          stopBy:
+            any:
+            - *id002
+            - kind: statement_block
+    - not:
+        inside:
+          kind: program
+          has:
+            any:
+            - pattern: import { $BROWSER } from $SOURCE
+            - pattern: import { $ORIGINAL as $BROWSER } from $SOURCE
+            - pattern: import $BROWSER from $SOURCE
+            stopBy: end
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: if_statement
+          - has:
+              field: condition
+              kind: parenthesized_expression
+              has:
+                kind: identifier
+          field: consequence
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: binary_expression
+          - pattern: $LEFT && $RIGHT
+          - has:
+              all:
+              - any:
+                - all: *id005
+                - has:
+                    all: *id005
+                    stopBy: end
+              - not:
+                  any:
+                  - pattern: $A || $B
+                  - kind: ternary_expression
+                  - has:
+                      any:
+                      - pattern: $A || $B
+                      - kind: ternary_expression
+                      stopBy: end
+              field: left
+          field: right
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: program
+          - has:
+              pattern: import $DOM from $SOURCE
+              has:
+                field: source
+                regex: ^[\"']react-dom[\"']$
+              stopBy: end
+          - has:
+              kind: expression_statement
+              has:
+                pattern: $DOM.render($$$ARGS)
+          - not:
+              has:
+                kind: export_statement
+          stopBy: end
+    - not:
+        any:
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: $FLAG && $RIGHT
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: &id009
+                      - kind: function_declaration
+                      - kind: function_expression
+                      - kind: arrow_function
+                      - kind: method_definition
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = useState(false);
+                  - not:
+                      has:
+                        all: &id011
+                        - pattern: $SET
+                        - not:
+                            inside:
+                              kind: array_pattern
+                        - not:
+                            inside:
+                              all: &id008
+                              - kind: arrow_function
+                              - inside:
+                                  kind: arguments
+                                  inside:
+                                    pattern: useEffect($EFFECT, $$$EFFECT_DEPS)
+                              - inside:
+                                  kind: program
+                                  has:
+                                    any:
+                                    - pattern: import { $$$BEFORE_USEEFFECT, useEffect, $$$AFTER_USEEFFECT
+                                        } from "react";
+                                    - pattern: import { $$$BEFORE_USEEFFECT, useEffect } from "react";
+                                    - pattern: import { useEffect, $$$AFTER_USEEFFECT } from "react";
+                                    - pattern: import { useEffect } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USEEFFECT, useEffect,
+                                        $$$AFTER_USEEFFECT } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USEEFFECT, useEffect
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useEffect, $$$AFTER_USEEFFECT
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useEffect } from "react";
+                                    stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                        - not:
+                            inside:
+                              all:
+                              - kind: arrow_function
+                              - inside:
+                                  kind: arguments
+                                  inside:
+                                    all:
+                                    - pattern: useCallback($CALLBACK, $$$DEPS)
+                                    - inside:
+                                        kind: variable_declarator
+                                        field: value
+                                        inside:
+                                          pattern: const $UPDATE = useCallback($CALLBACK, $$$DEPS);
+                              - inside:
+                                  kind: program
+                                  has:
+                                    any:
+                                    - pattern: import { $$$BEFORE_USECALLBACK, useCallback, $$$AFTER_USECALLBACK
+                                        } from "react";
+                                    - pattern: import { $$$BEFORE_USECALLBACK, useCallback } from "react";
+                                    - pattern: import { useCallback, $$$AFTER_USECALLBACK } from "react";
+                                    - pattern: import { useCallback } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USECALLBACK, useCallback,
+                                        $$$AFTER_USECALLBACK } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USECALLBACK, useCallback
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useCallback, $$$AFTER_USECALLBACK
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useCallback } from "react";
+                                    stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id012
+                        - pattern: const $UPDATE = useCallback($CALLBACK, $$$DEPS);
+                        - has:
+                            pattern: $SET
+                            stopBy: end
+                        - inside:
+                            kind: statement_block
+                            has:
+                              all:
+                              - pattern: $UPDATE
+                              - not:
+                                  inside:
+                                    kind: variable_declarator
+                                    field: name
+                              - not:
+                                  inside:
+                                    kind: array
+                                    inside:
+                                      kind: arguments
+                                      inside:
+                                        pattern: useEffect($DEPENDENCY_EFFECT, $DEPENDENCIES)
+                              - not:
+                                  inside:
+                                    all: *id008
+                                    stopBy: end
+                              stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id010
+                        - any:
+                          - kind: required_parameter
+                          - kind: optional_parameter
+                        - has:
+                            field: pattern
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import { $$$A, useState, $$$B } from "react";
+                        - pattern: import { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import { useState } from "react";
+                        - pattern: import $DEFAULT, { $$$A, useState, $$$B } from "react";
+                        - pattern: import $DEFAULT, { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import $DEFAULT, { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import $DEFAULT, { useState } from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: &id013
+                    any: *id009
+              field: right
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id010
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                    - not:
+                        inside:
+                          kind: type_annotation
+                          stopBy: end
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: '$FLAG ? $YES : $NO'
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id014
+                        - any:
+                          - kind: required_parameter
+                          - kind: optional_parameter
+                        - has:
+                            field: pattern
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import { $$$A, useState, $$$B } from "react";
+                        - pattern: import { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import { useState } from "react";
+                        - pattern: import $DEFAULT, { $$$A, useState, $$$B } from "react";
+                        - pattern: import $DEFAULT, { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import $DEFAULT, { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import $DEFAULT, { useState } from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: consequence
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id014
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                    - not:
+                        inside:
+                          kind: type_annotation
+                          stopBy: end
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: $FLAG && $RIGHT
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = React.useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = React.useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id015
+                        - any:
+                          - kind: required_parameter
+                          - kind: optional_parameter
+                        - has:
+                            field: pattern
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import React from "react";
+                        - pattern: import React from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: right
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id015
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                    - not:
+                        inside:
+                          kind: type_annotation
+                          stopBy: end
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: '$FLAG ? $YES : $NO'
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = React.useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = React.useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id016
+                        - any:
+                          - kind: required_parameter
+                          - kind: optional_parameter
+                        - has:
+                            field: pattern
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import React from "react";
+                        - pattern: import React from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: consequence
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id016
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                    - not:
+                        inside:
+                          kind: type_annotation
+                          stopBy: end
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+founderImpact: An unguarded browser-global read during rendering can fail a server-rendered page.
+causalWhy: Module initialization and React render functions can run on the server before browser globals
+  exist. React effects execute after the component mounts on the client.
+prescribedFix:
+  before: "'use client';\n\nexport default function Account() {\n  return <p>Origin {window.location.origin}</p>;\n\
+    }\n"
+  after: "'use client';\nimport { useEffect, useState } from \"react\";\n\nexport default function Account()\
+    \ {\n  const [origin, setOrigin] = useState(\"\");\n  useEffect(() => setOrigin(window.location.origin),\
+    \ []);\n  return <p>Origin {origin}</p>;\n}\n"
+guardrails:
+  scope: Matches direct browser-global member access in explicit React modules, exported PascalCase render
+    bodies, or exported JSX render functions. Recognizes typeof guards on the executing branch. Callback
+    invocation, browser-only loading, identifier shadowing, and hydration mismatches are outside the proof.
+    Also recognizes same-block early returns or throws when the same global is undefined. Imported browser-name
+    bindings and non-exporting explicit ReactDOM bootstrap modules are outside scope. Chained AND guards
+    are recognized; unknown identifier predicates are unclassified. Local false-initialized React state
+    gates are excluded only with no immediate setter reference; setter callbacks must be effects or memoized
+    callbacks used exclusively by effects. Unsupported setter flows remain classified.
+  prohibitedModifications:
+  - Keep the action or route contract and unrelated behavior intact.
+  - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Render on the server and confirm the initial client output matches before browser-only
+    effects run.
+---
+id: frame-3-ssr-window-guard-javascript
+language: javascript
+category: FATAL_CRASH
+severity: CRITICAL
+markerTokens:
+- window
+- document
+- localStorage
+- sessionStorage
+matcher:
+  rule:
+    all:
+    - all:
+      - pattern: $BROWSER.$PROP
+      - has:
+          all:
+          - kind: identifier
+          - regex: ^(?:window|document|localStorage|sessionStorage)$
+          field: object
+    - any:
+      - inside:
+          all: &id001
+          - kind: program
+          - has:
+              any:
+              - all:
+                - kind: expression_statement
+                - has:
+                    all:
+                    - kind: string
+                    - regex: ^(?:"use client"|'use client')$
+                - not:
+                    follows:
+                      not:
+                        any:
+                        - all:
+                          - kind: expression_statement
+                          - has:
+                              kind: string
+                        - kind: comment
+                        - regex: ^\{$
+                      stopBy: end
+              - all:
+                - kind: import_statement
+                - has:
+                    all:
+                    - kind: string
+                    - regex: ^(?:"react"|'react')$
+                    field: source
+          stopBy: &id002
+            any:
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: generator_function
+            - kind: generator_function_declaration
+            - kind: method_definition
+            - kind: class_static_block
+            - kind: class_body
+      - inside:
+          all:
+          - kind: statement_block
+          - inside:
+              any:
+              - all:
+                - kind: function_declaration
+                - has:
+                    all: &id003
+                    - kind: identifier
+                    - regex: ^[A-Z]
+                    field: name
+                - any:
+                  - inside:
+                      all:
+                      - kind: export_statement
+                      - inside:
+                          all: *id001
+                  - all:
+                    - inside:
+                        all:
+                        - kind: export_statement
+                        - inside:
+                            kind: program
+                    - has:
+                        all:
+                        - kind: return_statement
+                        - has:
+                            any:
+                            - kind: jsx_element
+                            - kind: jsx_self_closing_element
+                            stopBy: *id002
+                        stopBy: *id002
+              - all:
+                - kind: arrow_function
+                - inside:
+                    all:
+                    - kind: variable_declarator
+                    - has:
+                        all: *id003
+                        field: name
+                    - inside:
+                        all:
+                        - kind: lexical_declaration
+                        - inside:
+                            all:
+                            - kind: export_statement
+                            - inside:
+                                all: *id001
+              field: body
+          stopBy: *id002
+    - not:
+        any:
+        - inside:
+            all: &id004
+            - kind: if_statement
+            - has:
+                all:
+                - kind: parenthesized_expression
+                - has:
+                    all: &id005
+                    - pattern: typeof $BROWSER !== $UNDEFINED
+                    - has:
+                        all:
+                        - kind: string
+                        - regex: ^(?:"undefined"|'undefined')$
+                        field: right
+                field: condition
+            field: consequence
+        - inside:
+            inside:
+              all: *id004
+              field: consequence
+            stopBy: end
+        - inside:
+            all: &id006
+            - kind: binary_expression
+            - pattern: $LEFT && $RIGHT
+            - has:
+                all: *id005
+                field: left
+            field: right
+        - inside:
+            inside:
+              all: *id006
+              field: right
+            stopBy: end
+    - not:
+        inside:
+          all:
+          - any:
+            - kind: return_statement
+            - kind: expression_statement
+            - kind: lexical_declaration
+          - inside:
+              kind: statement_block
+          - follows:
+              all:
+              - kind: if_statement
+              - has:
+                  all:
+                  - kind: parenthesized_expression
+                  - has:
+                      all:
+                      - pattern: typeof $BROWSER === $UNDEFINED
+                      - has:
+                          all:
+                          - kind: string
+                          - regex: ^(?:"undefined"|'undefined')$
+                          field: right
+                  field: condition
+              - has:
+                  any:
+                  - any: &id007
+                    - kind: return_statement
+                    - kind: throw_statement
+                  - all:
+                    - kind: statement_block
+                    - has:
+                        any: *id007
+                  field: consequence
+              stopBy: end
+          stopBy:
+            any:
+            - *id002
+            - kind: statement_block
+    - not:
+        inside:
+          kind: program
+          has:
+            any:
+            - pattern: import { $BROWSER } from $SOURCE
+            - pattern: import { $ORIGINAL as $BROWSER } from $SOURCE
+            - pattern: import $BROWSER from $SOURCE
+            stopBy: end
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: if_statement
+          - has:
+              field: condition
+              kind: parenthesized_expression
+              has:
+                kind: identifier
+          field: consequence
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: binary_expression
+          - pattern: $LEFT && $RIGHT
+          - has:
+              all:
+              - any:
+                - all: *id005
+                - has:
+                    all: *id005
+                    stopBy: end
+              - not:
+                  any:
+                  - pattern: $A || $B
+                  - kind: ternary_expression
+                  - has:
+                      any:
+                      - pattern: $A || $B
+                      - kind: ternary_expression
+                      stopBy: end
+              field: left
+          field: right
+          stopBy: end
+    - not:
+        inside:
+          all:
+          - kind: program
+          - has:
+              pattern: import $DOM from $SOURCE
+              has:
+                field: source
+                regex: ^[\"']react-dom[\"']$
+              stopBy: end
+          - has:
+              kind: expression_statement
+              has:
+                pattern: $DOM.render($$$ARGS)
+          - not:
+              has:
+                kind: export_statement
+          stopBy: end
+    - not:
+        any:
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: $FLAG && $RIGHT
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: &id009
+                      - kind: function_declaration
+                      - kind: function_expression
+                      - kind: arrow_function
+                      - kind: method_definition
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = useState(false);
+                  - not:
+                      has:
+                        all: &id011
+                        - pattern: $SET
+                        - not:
+                            inside:
+                              kind: array_pattern
+                        - not:
+                            inside:
+                              all: &id008
+                              - kind: arrow_function
+                              - inside:
+                                  kind: arguments
+                                  inside:
+                                    pattern: useEffect($EFFECT, $$$EFFECT_DEPS)
+                              - inside:
+                                  kind: program
+                                  has:
+                                    any:
+                                    - pattern: import { $$$BEFORE_USEEFFECT, useEffect, $$$AFTER_USEEFFECT
+                                        } from "react";
+                                    - pattern: import { $$$BEFORE_USEEFFECT, useEffect } from "react";
+                                    - pattern: import { useEffect, $$$AFTER_USEEFFECT } from "react";
+                                    - pattern: import { useEffect } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USEEFFECT, useEffect,
+                                        $$$AFTER_USEEFFECT } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USEEFFECT, useEffect
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useEffect, $$$AFTER_USEEFFECT
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useEffect } from "react";
+                                    stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                        - not:
+                            inside:
+                              all:
+                              - kind: arrow_function
+                              - inside:
+                                  kind: arguments
+                                  inside:
+                                    all:
+                                    - pattern: useCallback($CALLBACK, $$$DEPS)
+                                    - inside:
+                                        kind: variable_declarator
+                                        field: value
+                                        inside:
+                                          pattern: const $UPDATE = useCallback($CALLBACK, $$$DEPS);
+                              - inside:
+                                  kind: program
+                                  has:
+                                    any:
+                                    - pattern: import { $$$BEFORE_USECALLBACK, useCallback, $$$AFTER_USECALLBACK
+                                        } from "react";
+                                    - pattern: import { $$$BEFORE_USECALLBACK, useCallback } from "react";
+                                    - pattern: import { useCallback, $$$AFTER_USECALLBACK } from "react";
+                                    - pattern: import { useCallback } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USECALLBACK, useCallback,
+                                        $$$AFTER_USECALLBACK } from "react";
+                                    - pattern: import $REACT_DEFAULT, { $$$BEFORE_USECALLBACK, useCallback
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useCallback, $$$AFTER_USECALLBACK
+                                        } from "react";
+                                    - pattern: import $REACT_DEFAULT, { useCallback } from "react";
+                                    stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id012
+                        - pattern: const $UPDATE = useCallback($CALLBACK, $$$DEPS);
+                        - has:
+                            pattern: $SET
+                            stopBy: end
+                        - inside:
+                            kind: statement_block
+                            has:
+                              all:
+                              - pattern: $UPDATE
+                              - not:
+                                  inside:
+                                    kind: variable_declarator
+                                    field: name
+                              - not:
+                                  inside:
+                                    kind: array
+                                    inside:
+                                      kind: arguments
+                                      inside:
+                                        pattern: useEffect($DEPENDENCY_EFFECT, $DEPENDENCIES)
+                              - not:
+                                  inside:
+                                    all: *id008
+                                    stopBy: end
+                              stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id010
+                        - kind: formal_parameters
+                        - has:
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import { $$$A, useState, $$$B } from "react";
+                        - pattern: import { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import { useState } from "react";
+                        - pattern: import $DEFAULT, { $$$A, useState, $$$B } from "react";
+                        - pattern: import $DEFAULT, { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import $DEFAULT, { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import $DEFAULT, { useState } from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: &id013
+                    any: *id009
+              field: right
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id010
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: '$FLAG ? $YES : $NO'
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id014
+                        - kind: formal_parameters
+                        - has:
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import { $$$A, useState, $$$B } from "react";
+                        - pattern: import { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import { useState } from "react";
+                        - pattern: import $DEFAULT, { $$$A, useState, $$$B } from "react";
+                        - pattern: import $DEFAULT, { $$$BEFORE_STATE, useState } from "react";
+                        - pattern: import $DEFAULT, { useState, $$$AFTER_STATE } from "react";
+                        - pattern: import $DEFAULT, { useState } from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: consequence
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id014
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: $FLAG && $RIGHT
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = React.useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = React.useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id015
+                        - kind: formal_parameters
+                        - has:
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import React from "react";
+                        - pattern: import React from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: right
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id015
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+        - all:
+          - not:
+              inside:
+                kind: catch_clause
+                stopBy: end
+          - inside:
+              all:
+              - pattern: '$FLAG ? $YES : $NO'
+              - inside:
+                  all:
+                  - kind: statement_block
+                  - inside:
+                      any: *id009
+                      field: body
+                  - has:
+                      pattern: const [$FLAG, $SET] = React.useState(false);
+                  - not:
+                      has:
+                        all: *id011
+                        stopBy: end
+                  - not:
+                      has:
+                        all: *id012
+                        stopBy: end
+                  - not:
+                      has:
+                        kind: identifier
+                        regex: ^(eval|Function)$
+                        stopBy: end
+                  - not:
+                      has:
+                        has:
+                          field: name
+                          pattern: $FLAG
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: formal_parameters
+                        - has:
+                            pattern: $FLAG
+                            stopBy: end
+                        stopBy: end
+                  - not:
+                      has:
+                        pattern: $FLAG = $VALUE
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            pattern: $FLAG
+                            field: name
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: variable_declarator
+                        - has:
+                            field: name
+                            any:
+                            - pattern: $FLAG
+                            - has:
+                                pattern: $FLAG
+                                stopBy: end
+                        - not:
+                            inside:
+                              pattern: const [$FLAG, $SET] = React.useState(false);
+                        stopBy: end
+                  - not:
+                      has:
+                        all: &id016
+                        - kind: formal_parameters
+                        - has:
+                            regex: \b(useState|React|useEffect|useCallback)\b
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - any:
+                          - kind: variable_declarator
+                          - kind: function_declaration
+                        - has:
+                            field: name
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - not:
+                      has:
+                        all:
+                        - kind: arrow_function
+                        - has:
+                            field: parameter
+                            kind: identifier
+                            regex: ^(useState|React|useEffect|useCallback)$
+                        stopBy: end
+                  - inside:
+                      kind: program
+                      has:
+                        any:
+                        - pattern: import React from "react";
+                        - pattern: import React from "react";
+                        stopBy: end
+                      stopBy: end
+                  stopBy: *id013
+              field: consequence
+              stopBy: end
+          - inside:
+              kind: program
+              not:
+                has:
+                  any:
+                  - all: *id016
+                  - all:
+                    - kind: catch_clause
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - any:
+                      - kind: assignment_expression
+                      - kind: augmented_assignment_expression
+                    - has:
+                        field: left
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: identifier
+                    - regex: ^React$
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        inside:
+                          kind: member_expression
+                          field: object
+                  - all:
+                    - any:
+                      - kind: identifier
+                      - kind: shorthand_property_identifier_pattern
+                    - regex: \\u
+                  - all:
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                    - not:
+                        inside:
+                          kind: import_statement
+                          stopBy: end
+                    - not:
+                        kind: import_statement
+                  - all:
+                    - any:
+                      - kind: variable_declarator
+                      - kind: function_declaration
+                    - has:
+                        field: name
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  - all:
+                    - kind: arrow_function
+                    - has:
+                        field: parameter
+                        regex: \b(useState|React|useEffect|useCallback)\b
+                  stopBy: end
+              stopBy: end
+founderImpact: An unguarded browser-global read during rendering can fail a server-rendered page.
+causalWhy: Module initialization and React render functions can run on the server before browser globals
+  exist. React effects execute after the component mounts on the client.
+prescribedFix:
+  before: "'use client';\n\nexport default function Account() {\n  return <p>Origin {window.location.origin}</p>;\n\
+    }\n"
+  after: "'use client';\nimport { useEffect, useState } from \"react\";\n\nexport default function Account()\
+    \ {\n  const [origin, setOrigin] = useState(\"\");\n  useEffect(() => setOrigin(window.location.origin),\
+    \ []);\n  return <p>Origin {origin}</p>;\n}\n"
+guardrails:
+  scope: Matches direct browser-global member access in explicit React modules, exported PascalCase render
+    bodies, or exported JSX render functions. Recognizes typeof guards on the executing branch. Callback
+    invocation, browser-only loading, identifier shadowing, and hydration mismatches are outside the proof.
+    Also recognizes same-block early returns or throws when the same global is undefined. Imported browser-name
+    bindings and non-exporting explicit ReactDOM bootstrap modules are outside scope. Chained AND guards
+    are recognized; unknown identifier predicates are unclassified. Local false-initialized React state
+    gates are excluded only with no immediate setter reference; setter callbacks must be effects or memoized
+    callbacks used exclusively by effects. Unsupported setter flows remain classified.
+  prohibitedModifications:
+  - Keep the action or route contract and unrelated behavior intact.
+  - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Render on the server and confirm the initial client output matches before browser-only
+    effects run.

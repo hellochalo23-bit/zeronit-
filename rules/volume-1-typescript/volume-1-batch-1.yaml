@@ -1,0 +1,269 @@
+# ZeroNit Master Error Book — Volume 1: TypeScript / Node.js (Batch 1 Approved)
+# Verified live against ast-grep 0.51.0 and rule.schema.json
+---
+id: "ts-concurrency-001"
+language: "typescript"
+category: "RACE_CONDITION"
+severity: "CRITICAL"
+
+markerTokens:
+  - "getBalance"
+  - "debitAccount"
+
+matcher:
+  rule:
+    all:
+      - pattern: "await $DB.debitAccount($ACCOUNT, $AMOUNT)"
+      - inside:
+          kind: "statement_block"
+          has:
+            pattern: "const $BALANCE = await $DB.getBalance($ACCOUNT)"
+            stopBy: end
+          stopBy: end
+      - not:
+          inside:
+            pattern: "await $DB.transaction(async ($TX) => { $$$BODY })"
+            stopBy: end
+
+founderImpact: "Two simultaneous withdrawals can spend the same funds twice, costing the business money and forcing customer refunds."
+
+causalWhy: "Two requests can interleave across the awaited database calls: each reads the same pre-debit balance, each passes the insufficient-funds check before either debit commits, and both debits then succeed, so their combined withdrawals can exceed the available funds."
+
+prescribedFix:
+  before: |
+    const balance = await db.getBalance(accountId);
+    if (balance < amount) throw new InsufficientFundsError();
+    await db.debitAccount(accountId, amount);
+  after: |
+    await db.transaction(async (tx) => {
+      const balance = await tx.getBalanceForUpdate(accountId);
+      if (balance < amount) throw new InsufficientFundsError();
+      await db.debitAccount(accountId, amount);
+    });
+
+guardrails:
+  prohibitedModifications:
+    - "Do not alter the function signature or caller contract."
+    - "Do not rewrite surrounding error handling, logging, or file structure."
+    - "Keep the balance read, funds check, and debit within this transaction."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: "Run npm test with a regression test that starts two concurrent withdrawals against a balance sufficient for only one; assert exactly one succeeds and the final balance is not negative."
+
+---
+id: "ts-async-002"
+language: "typescript"
+category: "FATAL_CRASH"
+severity: "HIGH"
+
+markerTokens:
+  - "forEach"
+  - ".map"
+
+matcher:
+  rule:
+    any:
+      - all:
+          - pattern:
+              context: |
+                $COLLECTION.forEach($CALLBACK);
+              selector: expression_statement
+          - has:
+              any:
+                - pattern: async ($$$ARGS) => $$$BODY
+                - pattern: async $ARG => $$$BODY
+                - pattern: async function ($$$ARGS) { $$$BODY }
+              stopBy: end
+      - all:
+          - pattern:
+              context: |
+                await $COLLECTION.forEach($CALLBACK);
+              selector: expression_statement
+          - has:
+              any:
+                - pattern: async ($$$ARGS) => $$$BODY
+                - pattern: async $ARG => $$$BODY
+                - pattern: async function ($$$ARGS) { $$$BODY }
+              stopBy: end
+      - all:
+          - pattern:
+              context: |
+                $COLLECTION.map($CALLBACK);
+              selector: expression_statement
+          - has:
+              any:
+                - pattern: async ($$$ARGS) => $$$BODY
+                - pattern: async $ARG => $$$BODY
+                - pattern: async function ($$$ARGS) { $$$BODY }
+              stopBy: end
+      - all:
+          - pattern:
+              context: |
+                await $COLLECTION.map($CALLBACK);
+              selector: expression_statement
+          - has:
+              any:
+                - pattern: async ($$$ARGS) => $$$BODY
+                - pattern: async $ARG => $$$BODY
+                - pattern: async function ($$$ARGS) { $$$BODY }
+              stopBy: end
+
+founderImpact: "Customers may receive incomplete orders while the business loses sales and pays for refunds."
+
+causalWhy: "forEach invokes its callback without awaiting the Promise returned by an async callback, while map returns an array of Promises that is ineffective if discarded or directly awaited; the caller can continue before the work settles, and a rejected callback Promise is unhandled. With Node's default unhandled-rejection behavior, that rejection can become an uncaught exception and terminate the process."
+
+prescribedFix:
+  before: |
+    items.forEach(async (item) => {
+      await processItem(item);
+    });
+  after: |
+    await Promise.all(items.map(async (item) => {
+      await processItem(item);
+    }));
+
+guardrails:
+  prohibitedModifications:
+    - "Do not alter the function signature or caller contract."
+    - "Do not suppress callback failures with an empty catch."
+    - "Do not rewrite unrelated loops or surrounding error handling."
+    - "If the operations must run sequentially, use an awaited for...of loop instead of Promise.all."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: "Run npm test with regression cases for discarded forEach and map Promises; assert the caller waits for completion and observes a rejected callback instead of leaving it unhandled."
+
+---
+id: "ts-leak-003"
+language: "typescript"
+category: "MEMORY_LEAK"
+severity: "HIGH"
+
+markerTokens:
+  - "setInterval"
+  - ".on"
+  - "addListener"
+  - "addEventListener"
+
+matcher:
+  rule:
+    any:
+      - pattern: "setInterval($$$ARGS)"
+        inside:
+          any:
+            - kind: "arrow_function"
+            - kind: "function_expression"
+          not:
+            has:
+              pattern: "clearInterval($$$)"
+              stopBy: end
+          stopBy: end
+      - pattern: "$EMITTER.on($EVENT, $LISTENER)"
+        inside:
+          any:
+            - kind: "arrow_function"
+            - kind: "function_expression"
+          not:
+            has:
+              any:
+                - pattern: "$EMITTER.off($$$)"
+                - pattern: "$EMITTER.removeListener($$$)"
+              stopBy: end
+          stopBy: end
+
+founderImpact: "As more customers use the service, the server can run out of memory or keep doing work for customers who have already left, causing outages and lost revenue."
+
+causalWhy: "A route handler that starts an interval or registers a persistent listener without removing it when the response closes leaves recurring work or a callback retained after the request ends; closures can keep request-specific objects reachable, so repeated requests accumulate timers, listeners, and memory."
+
+prescribedFix:
+  before: |
+    updates.on("tick", onTick);
+    const timer = setInterval(publish, 1000);
+  after: |
+    updates.on("tick", onTick);
+    const timer = setInterval(publish, 1000);
+    res.once("close", () => {
+      updates.off("tick", onTick);
+      clearInterval(timer);
+    });
+
+guardrails:
+  prohibitedModifications:
+    - "Do not alter the route signature or response contract."
+    - "Do not move request-specific listeners or intervals to process-wide scope."
+    - "Keep cleanup tied to the same listener, event, and interval created by the request."
+    - "Do not rewrite unrelated route logic or error handling."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: "Run npm test with a lifecycle regression test that opens and closes repeated requests, then asserts listener counts return to baseline and each request-created interval is cleared."
+
+---
+id: "sec-auth-004"
+language: "typescript"
+category: "SECURITY_VULN"
+severity: "HIGH"
+
+markerTokens:
+  - "authorization"
+  - "x-api-key"
+  - "x-api-token"
+  - "API_SECRET"
+  - "API_TOKEN"
+  - "AUTH_TOKEN"
+  - "API_KEY"
+
+matcher:
+  rule:
+    all:
+      - any:
+          - pattern: $LEFT === $RIGHT
+          - pattern: $LEFT !== $RIGHT
+      - has:
+          any:
+            - pattern: $REQUEST.headers.authorization
+            - pattern: $REQUEST.headers["x-api-key"]
+            - pattern: $REQUEST.headers["x-api-token"]
+          stopBy: end
+      - has:
+          any:
+            - pattern: process.env.API_SECRET
+            - pattern: process.env.API_TOKEN
+            - pattern: process.env.AUTH_TOKEN
+            - pattern: process.env.API_KEY
+          stopBy: end
+
+founderImpact: "An attacker who can repeatedly test the service may steal customer or administrator access without permission."
+
+causalWhy: "Ordinary string equality is not specified to run in constant time; an implementation may finish at the first differing character, making response timing correlate with how much of a secret prefix matched. Repeated measurements can expose information about the token. Node's timingSafeEqual compares equal-length byte sequences, so the fix must provide equal-length inputs and avoid secret-dependent early exits."
+
+prescribedFix:
+  before: |
+    if (req.headers.authorization !== process.env.API_SECRET) {
+      throw new UnauthorizedError();
+    }
+  after: |
+    import { createHash, timingSafeEqual } from "node:crypto";
+
+    const providedToken = req.headers.authorization;
+    const expectedToken = process.env.API_SECRET;
+    const authorized =
+      typeof providedToken === "string" &&
+      typeof expectedToken === "string" &&
+      expectedToken.length > 0 &&
+      timingSafeEqual(
+        createHash("sha256").update(providedToken, "utf8").digest(),
+        createHash("sha256").update(expectedToken, "utf8").digest(),
+      );
+
+    if (!authorized) {
+      throw new UnauthorizedError();
+    }
+
+guardrails:
+  prohibitedModifications:
+    - "Do not alter the route signature or authorization failure contract."
+    - "Do not treat a missing or empty expected secret as valid."
+    - "Do not compare the secret using ordinary equality after adding the constant-time comparison."
+    - "Do not rewrite unrelated authentication or logging logic."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: "Run npm test with cases for a correct token, incorrect tokens sharing different prefix lengths, missing headers, and an unset secret; assert only the correct configured token is accepted."

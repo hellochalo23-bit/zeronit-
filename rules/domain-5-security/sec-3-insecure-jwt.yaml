@@ -1,0 +1,153 @@
+id: sec-3-insecure-jwt-python
+language: python
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- jwt.decode
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: jwt.decode($$$ARGS)
+    - has:
+        any:
+        - pattern: '{"verify_signature": False}'
+        - pattern: '["none"]'
+        - pattern:
+            context: f(verify=False)
+            selector: keyword_argument
+        stopBy: end
+founderImpact: Forged sign-ins could give attackers access to customer accounts.
+causalWhy: Unverified JWT claims do not authenticate the token issuer.
+prescribedFix:
+  before: 'import jwt, sys
+
+    token = jwt.encode({"sub": "attacker", "admin": True}, key="", algorithm="none")
+
+    claims = jwt.decode(token, options={"verify_signature": False})
+
+    assert claims["admin"] is True
+
+    print("FATAL_JWT_FORGED_TOKEN_ACCEPTED", file=sys.stderr)
+
+    sys.exit(1)
+
+    '
+  after: "import jwt\nfrom cryptography.hazmat.primitives.asymmetric import rsa\n\
+    from cryptography.hazmat.primitives import serialization\nkey = rsa.generate_private_key(public_exponent=65537,\
+    \ key_size=2048)\nprivate = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,\
+    \ serialization.NoEncryption())\npublic = key.public_key().public_bytes(serialization.Encoding.PEM,\
+    \ serialization.PublicFormat.SubjectPublicKeyInfo)\nforged = jwt.encode({\"admin\"\
+    : True}, key=\"\", algorithm=\"none\")\ntry:\n    jwt.decode(forged, public, algorithms=[\"\
+    RS256\"], options={\"verify_signature\": True})\nexcept jwt.InvalidTokenError:\n\
+    \    pass\nelse: raise AssertionError(\"forged token accepted\")\nsigned = jwt.encode({\"\
+    sub\": \"alice\"}, private, algorithm=\"RS256\")\nassert jwt.decode(signed, public,\
+    \ algorithms=[\"RS256\"], options={\"verify_signature\": True})[\"sub\"] == \"\
+    alice\"\nprint(\"RS256 rejected forged token and verified signed token\")\n"
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate only: bindings, dataflow, reachability, validation, and
+    impact are not established; aliases and unsupported forms may be missed.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.
+---
+id: sec-3-insecure-jwt-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- jwt.decode
+- jwt.verify
+matcher:
+  rule:
+    all:
+    - any:
+      - all:
+        - any:
+          - pattern: jwt.decode($$$ARGS)
+        - inside:
+            kind: parenthesized_expression
+            inside:
+              kind: if_statement
+              stopBy: neighbor
+            stopBy: end
+      - all:
+        - any:
+          - pattern: const $CLAIMS = jwt.decode($$$ARGS)
+          - pattern: 'const $CLAIMS: $TYPE = jwt.decode($$$ARGS)'
+          - pattern: let $CLAIMS = jwt.decode($$$ARGS)
+          - pattern: 'let $CLAIMS: $TYPE = jwt.decode($$$ARGS)'
+          - pattern: var $CLAIMS = jwt.decode($$$ARGS)
+          - pattern: 'var $CLAIMS: $TYPE = jwt.decode($$$ARGS)'
+        - precedes:
+            any:
+            - pattern: if ($CLAIMS.$PROP) $BODY
+            - pattern: if ($CLAIMS.$PROP) { $$$BODY }
+            stopBy: end
+      - all:
+        - any:
+          - pattern: jwt.verify($$$ARGS)
+        - has:
+            any:
+            - pattern: '["none"]'
+            stopBy: end
+    - not:
+        inside:
+          any:
+          - pattern: console.log($$$LOGARGS)
+          - pattern: console.info($$$LOGARGS)
+          - pattern: console.debug($$$LOGARGS)
+          - pattern: logger.$METHOD($$$LOGARGS)
+          stopBy: end
+founderImpact: Forged sign-ins could give attackers access to customer accounts.
+causalWhy: Decoding without verifying the signature does not authenticate token claims.
+prescribedFix:
+  before: 'import { createRequire } from "node:module";
+
+    const jwt = createRequire(import.meta.url)("jsonwebtoken");
+
+    const token: string = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url")
+    + "." + Buffer.from(JSON.stringify({ admin: true })).toString("base64url") + ".";
+
+    if (!jwt.decode(token).admin) throw new Error("forgery did not authenticate");
+
+    console.error("FATAL_JWT_FORGED_TOKEN_ACCEPTED");
+
+    process.exitCode = 1;
+
+    '
+  after: 'import { createRequire } from "node:module";
+
+    const jwt = createRequire(import.meta.url)("jsonwebtoken");
+
+    const secret: string = "fixture-only-secret";
+
+    const forged: string = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url")
+    + "." + Buffer.from(JSON.stringify({ admin: true })).toString("base64url") + ".";
+
+    let rejected: boolean = false;
+
+    try { jwt.verify(forged, secret, { algorithms: ["HS256"] }); } catch (e) { if
+    (!(e instanceof jwt.JsonWebTokenError)) throw e; rejected = true; }
+
+    if (!rejected) throw new Error("unsigned token accepted");
+
+    const signed: string = jwt.sign({ sub: "alice" }, secret, { algorithm: "HS256"
+    });
+
+    if (jwt.verify(signed, secret, { algorithms: ["HS256"] }).sub !== "alice") throw
+    new Error("signed token rejected");
+
+    console.log("HS256 rejected forged token and verified signed token");
+
+    '
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated behavior, interface, or error handling without review.
+  scope: 'Syntax candidate: direct if-condition decodes and same-sibling-scope const/let/var
+    decoded-claims assignments followed by an if on a claim property. Later reassignments,
+    shadowing, authorization intent, bindings and other control-flow forms are not
+    proven; logging exclusions and sibling boundaries can hide cases.'
+  verificationDirective: Trace the data flow and run the corresponding security regression
+    tests before applying any fix.

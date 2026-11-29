@@ -1,0 +1,54 @@
+name: ZeroNit PR Review & SARIF Gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+jobs:
+  zeronit-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with base history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12 & ast-grep CLI
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install pyyaml
+          npm install -g @ast-grep/cli@0.51.0
+
+      - name: Run ZeroNit Report (AST + Diff Secrets + SARIF + JSON)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python zeronit.py report . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --format sarif --out zeronit.sarif.json
+          python zeronit.py report . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --format json --out zeronit-report.json
+
+      - name: Post Sticky PR Summary & Inline Suggestions
+        if: always() && github.event.pull_request.number
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python zeronit.py pr-post zeronit-report.json --head-sha "$HEAD_SHA"
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: zeronit.sarif.json
+          category: zeronit

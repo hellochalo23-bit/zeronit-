@@ -1,0 +1,9 @@
+{
+  "findings": [
+    {
+      "title": "Strict adherence to 6 core Why questions and dissertation depth verified",
+      "status": "addressed",
+      "severity": "medium"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+rules:
+  leak-1-connection-pool:
+    safe_cleanups:
+      - "@corp/*"

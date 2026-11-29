@@ -1,0 +1,64 @@
+{
+  "sub_questions": [
+    "What specific breakdown in traditional peer code reviews and PR fatigue created the market demand for CodeRabbit? What real-world dev problems does it solve?",
+    "What is their technical secret sauce? How do their AST-grep parser, context graph, multi-agent sandbox, and AI slop detection differ technically from generic LLM wrappers?",
+    "Why do companies and engineering leaders actually pay their subscription ($15-$30/dev/mo)? What is the proven ROI (review cycle speedup, defect reduction, engineering hours saved)?",
+    "Why do teams choose CodeRabbit over GitHub Copilot PR reviews, Cursor, SonarQube, and Sourcery? Where does it win and where does it face pushback?",
+    "What drove their explosive growth across GitHub? (Open-source free tier, viral PR summaries, developer advocacy, word of mouth).",
+    "What do skeptical developers and Reddit/Hacker News communities complain about (hallucinated comments, notification noise, review laziness)? How does CodeRabbit address these?"
+  ],
+  "entities": [
+    {"name": "CodeRabbit", "type": "company_platform", "required_fields": ["founding", "architecture", "pricing", "adoption", "criticisms"]},
+    {"name": "Harjot Gill", "type": "founder_ceo", "required_fields": ["background", "Netsil", "FluxNinja", "technical philosophy"]},
+    {"name": "Guritfaq Singh", "type": "founder_coo", "required_fields": ["background", "operations"]},
+    {"name": "GitHub Copilot PR Reviews", "type": "competitor", "required_fields": ["capabilities", "differentiation"]},
+    {"name": "Cursor", "type": "complementary_tool", "required_fields": ["IDE generation vs PR review"]},
+    {"name": "SonarQube", "type": "competitor", "required_fields": ["SAST vs agentic review"]},
+    {"name": "Sourcery", "type": "competitor", "required_fields": ["rule-based vs multi-agent AST"]},
+    {"name": "ast-grep", "type": "technology", "required_fields": ["structural AST pattern matching", "tree-sitter"]}
+  ],
+  "required_formats": [
+    "dissertation monograph",
+    "multi-chapter exhaustive analysis",
+    "comparative matrix tables",
+    "ROI mathematical models",
+    "evidence tables with citations",
+    "adversarial critique chapters"
+  ],
+  "required_sections": [
+    "Executive Synthesis & Company Profile",
+    "Origin & The Great Asymmetry: Peer Code Review Breakdown & PR Fatigue",
+    "Technical Moat & Architecture: The Deep AST, Sandbox & Multi-Agent Verification Pipeline",
+    "Willingness to Pay & Monetization Economics: Unit Economics, Seat Pricing & Hard ROI",
+    "Competitive Dynamics: CodeRabbit vs GitHub Copilot, Cursor, SonarQube & Sourcery",
+    "The Virality Flywheel & Growth Engine: Open-Source Billboards, PLG & Developer Advocacy",
+    "Developer Pushback, Blindspots & Criticisms: Reddit, Hacker News, Hallucinations & Mitigation",
+    "Adversarial Synthesis: 4 Independent Critic Evaluations & Hard Truths",
+    "Remaining Questions & Future Trajectory"
+  ],
+  "required_section_headings": [
+    "## 1. Origin & The Great Asymmetry: Peer Code Review Breakdown & PR Fatigue",
+    "## 2. Technical Moat & Architecture: Deep AST, Sandbox & Multi-Agent Verification Pipeline",
+    "## 3. Willingness to Pay & Monetization Economics: Unit Economics, Seat Pricing & Hard ROI",
+    "## 4. Competitive Dynamics: CodeRabbit vs GitHub Copilot, Cursor, SonarQube & Sourcery",
+    "## 5. The Virality Flywheel & Growth Engine: Open-Source Billboards, PLG & Developer Advocacy",
+    "## 6. Developer Pushback, Blindspots & Criticisms: Reddit, Hacker News & Mitigation"
+  ],
+  "time_horizons": ["2023-present", "2026-2030 forward outlook"],
+  "time_periods": [
+    {"period": "2023 Founding", "type": "event-anchored", "primary_source": "Founding announcement & seed filings"},
+    {"period": "August 2024 Series A", "type": "funding-round", "primary_source": "CRV Series A $16M announcement"},
+    {"period": "September 2025 Series B", "type": "funding-round", "primary_source": "Scale Venture Partners & NVentures $60M announcement"},
+    {"period": "August 2026 Series C", "type": "funding-round", "primary_source": "Atomico & Smash Capital $143M announcement"}
+  ],
+  "scope_conditions": ["Exhaustive dissertation grade", "300+ primary & secondary sources across web, academic literature, Reddit, Hacker News, podcasts, and benchmarks"],
+  "pipeline_tier": "dissertation",
+  "response_format": "argumentative_dissertation",
+  "citation_style": "markdown_hyperlinks_and_citations",
+  "levers": {
+    "register": "analyze",
+    "register_confidence": "high",
+    "domain_notes": "Ground all technical claims in AST parsing, container sandbox execution, and developer sentiment. Cross-reference vendor ROI against practitioner feedback.",
+    "inference_depth": "deep"
+  }
+}

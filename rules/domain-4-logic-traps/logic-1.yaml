@@ -1,0 +1,73 @@
+id: logic-1-python
+language: python
+category: DATA_CORRUPTION
+severity: HIGH
+markerToken: def
+markerTokens:
+- def
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: "def $FN($ITEM, $COL=[]):\n    $COL.append($ITEM)\n    return $COL"
+        strictness: cst
+    - pattern:
+        context: "def $FN($KEY, $VALUE, $COL={}):\n    $COL[$KEY] = $VALUE\n    return\
+          \ $COL"
+        strictness: cst
+    - pattern:
+        context: "def $FN($ITEM, $COL=set()):\n    $COL.add($ITEM)\n    return $COL"
+        strictness: cst
+    - pattern:
+        context: "def $FN($ITEM, $COL: $COL_TYPE=[]):\n    $COL.append($ITEM)\n  \
+          \  return $COL"
+        strictness: cst
+    - pattern:
+        context: "def $FN($KEY, $VALUE, $COL: $COL_TYPE={}):\n    $COL[$KEY] = $VALUE\n\
+          \    return $COL"
+        strictness: cst
+    - pattern:
+        context: "def $FN($ITEM, $COL: $COL_TYPE=set()):\n    $COL.add($ITEM)\n  \
+          \  return $COL"
+        strictness: cst
+    - pattern:
+        context: "def $FN($ITEM, $COL=[]) -> $RETURN:\n    $COL.append($ITEM)\n  \
+          \  return $COL"
+        strictness: cst
+    - pattern:
+        context: "def $FN($KEY, $VALUE, $COL={}) -> $RETURN:\n    $COL[$KEY] = $VALUE\n\
+          \    return $COL"
+        strictness: cst
+    - pattern:
+        context: "def $FN($ITEM, $COL=set()) -> $RETURN:\n    $COL.add($ITEM)\n  \
+          \  return $COL"
+        strictness: cst
+founderImpact: A later request can inherit data retained by an earlier request.
+causalWhy: A default object is allocated at function definition, then mutated and
+  returned on every call; omitted arguments reuse prior state.
+prescribedFix:
+  before: "def collect(item, values=[]):\n    values.append(item)\n    return values\n\
+    collect(\"tenant-a\")\nraise SystemExit(1 if collect(\"tenant-b\") != [\"tenant-b\"\
+    ] else 0)\n"
+  after: "def collect(item, values=None):\n    if values is None: values=[]\n    values.append(item)\n\
+    \    return values\ncollect(\"tenant-a\")\nraise SystemExit(1 if collect(\"tenant-b\"\
+    ) != [\"tenant-b\"] else 0)\n"
+test_broken: "def collect(item, values=[]):\n    values.append(item)\n    return values\n\
+  collect(\"tenant-a\")\nraise SystemExit(1 if collect(\"tenant-b\") != [\"tenant-b\"\
+  ] else 0)\n"
+test_clean: "def collect(item, values=None):\n    if values is None: values=[]\n \
+  \   values.append(item)\n    return values\ncollect(\"tenant-a\")\nraise SystemExit(1\
+  \ if collect(\"tenant-b\") != [\"tenant-b\"] else 0)\n"
+guardrails:
+  scope: Narrow two-statement mutation/return function bodies only; empty list/dict
+    or set() defaults. Read-only defaults, copies, resets, sentinel initialization
+    and arbitrary escape/alias analysis are excluded. Shared-cache intent and shadowed
+    constructors cannot be inferred from syntax.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5

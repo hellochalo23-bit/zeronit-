@@ -1,0 +1,167 @@
+id: ca-1-asyncio-state
+language: python
+category: RACE_CONDITION
+severity: CRITICAL
+markerTokens:
+- global
+- await
+matcher:
+  rule:
+    all:
+    - pattern:
+        context: $STATE = $OLD + $DELTA
+        selector: expression_statement
+    - inside:
+        all:
+        - pattern:
+            context: "async def $FUNC($$$PARAMS):\n    $$$BODY"
+            selector: function_definition
+        - has:
+            pattern: global $STATE
+            stopBy:
+              any:
+              - kind: function_definition
+              - kind: lambda
+        stopBy:
+          any:
+          - kind: function_definition
+          - kind: lambda
+    - any:
+      - all:
+        - follows:
+            pattern:
+              context: await $OP
+              selector: expression_statement
+            follows:
+              pattern:
+                context: $OLD = $STATE
+                selector: expression_statement
+              stopBy: end
+            stopBy: end
+        - not:
+            inside:
+              all:
+              - pattern:
+                  context: "async with $LOCK:\n    $$$PROTECTED\n"
+                  selector: with_statement
+              - has:
+                  kind: with_clause
+                  has:
+                    kind: with_item
+                    has:
+                      field: value
+                      kind: identifier
+                      stopBy: neighbor
+                    stopBy: neighbor
+                  stopBy: neighbor
+              - inside:
+                  kind: module
+                  has:
+                    pattern:
+                      context: $LOCK = asyncio.Lock()
+                      selector: expression_statement
+                    stopBy: neighbor
+                  stopBy: end
+              stopBy:
+                any:
+                - kind: function_definition
+                - kind: lambda
+      - inside:
+          all:
+          - pattern:
+              context: "async with $PARTIAL_LOCK:\n    $$$PARTIAL_BODY"
+              selector: with_statement
+          - follows:
+              pattern:
+                context: await $OP
+                selector: expression_statement
+              follows:
+                pattern:
+                  context: $OLD = $STATE
+                  selector: expression_statement
+                stopBy: end
+              stopBy: end
+          - not:
+              inside:
+                all:
+                - pattern:
+                    context: "async with $LOCK:\n    $$$PROTECTED\n"
+                    selector: with_statement
+                - has:
+                    kind: with_clause
+                    has:
+                      kind: with_item
+                      has:
+                        field: value
+                        kind: identifier
+                        stopBy: neighbor
+                      stopBy: neighbor
+                    stopBy: neighbor
+                - inside:
+                    kind: module
+                    has:
+                      pattern:
+                        context: $LOCK = asyncio.Lock()
+                        selector: expression_statement
+                      stopBy: neighbor
+                    stopBy: end
+                stopBy:
+                  any:
+                  - kind: function_definition
+                  - kind: lambda
+          stopBy:
+            any:
+            - kind: with_statement
+            - kind: function_definition
+founderImpact: Overlapping requests can silently erase customer updates and leave
+  important records incorrect.
+causalWhy: A global counter is read into a local snapshot, an awaited operation may
+  yield, and the old snapshot is written back after another task has updated the counter.
+  This imported rule is narrowed to ordered sibling read/await/additive-write statements
+  with a global declaration in the same async function, including a write-only lock
+  acquired after the read and await. It excludes canonical module-level asyncio.Lock
+  protection enclosing the full matched snapshot window. Syntax does not prove actual
+  task overlap, that the awaited operation suspends, numeric types, binding identity,
+  or complete lock coverage; those remain confirmation gates before a user-facing
+  diagnostic.
+prescribedFix:
+  before: "import asyncio\n\nbalance = 0\n\nasync def increment():\n    global balance\n\
+    \    observed = balance\n    await asyncio.sleep(0)\n    balance = observed +\
+    \ 1\n"
+  after: "import asyncio\n\nbalance = 0\nbalance_lock = asyncio.Lock()\n\nasync def\
+    \ increment():\n    global balance\n    async with balance_lock:\n        observed\
+    \ = balance\n        await asyncio.sleep(0)\n        balance = observed + 1\n"
+guardrails:
+  prohibitedModifications:
+  - Do not report task-local mutations or ordinary mutations outside a proven interleavable
+    critical operation as CRITICAL races.
+  - Do not create the lock inside the handler, inline in async with, or separately
+    for each caller.
+  - Do not assume any async with statement is a lock, or that any lock protects this
+    resource; verify the binding, lifetime, all participating accesses, and absence
+    of shadowing.
+  - Do not protect only the final assignment while leaving the stale read/check outside
+    the same critical section.
+  - Do not claim an asyncio.Lock coordinates OS threads, multiple event loops, worker
+    processes, distributed workers, or database transactions.
+  - Do not remove required asynchronous work, swallow cancellation, introduce lock-order
+    cycles, or replace existing transactional/idempotency guarantees.
+  - Do not change parameter names, return behavior, cache semantics, or unrelated
+    application code; the sleep is an illustrative reproducible suspension, not a
+    production requirement.
+  - Do not describe this narrow scalar rule as coverage for all dict, list, object,
+    or database races.
+  - Do not report a fully completed await, non-overlapping task, safe local container,
+    or an externally protected critical section as confirmed corruption.
+  scope: SURGICAL_BLOCK_REPLACE
+  verificationDirective: 'Compile matcher.rule with ast-grep 0.51.0. Run verify_domain1.py:
+    the global read/await/write broken fixture must exit 1 and match, while the shared-lock
+    fixed fixture exits 0 and is silent. Check task-local state, awaits before the
+    read, nested synchronous helpers, and fresh per-call locks. Resolve binding identity,
+    actual suspension and overlapping callers before reporting a race. Verify the
+    same reusable lock protects the entire read/suspend/write cycle for all accesses;
+    exercise exception/cancellation release and the deployment thread/process boundaries
+    separately. This rule covers ordered sibling scalar addition and the write-only
+    async-with lock shape; dict/list/database and other cross-block control flow are
+    untested and need separate rules. Do not place a multi-task rendezvous inside
+    the lock.'

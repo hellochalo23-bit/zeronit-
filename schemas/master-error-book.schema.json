@@ -1,0 +1,421 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zeronit.ai/schemas/master-error-book.schema.json",
+  "title": "ZeroNitMasterErrorBook",
+  "description": "Master Catalog and 3-Level Inverted Index Schema for ZeroNit Defect Rules",
+  "type": "object",
+  "required": [
+    "version",
+    "generatedAt",
+    "catalogChecksum",
+    "rules",
+    "invertedIndex"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Semantic version of the compiled catalog"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 UTC timestamp of catalog compilation"
+    },
+    "catalogChecksum": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "SHA-256 integrity hash of catalog content"
+    },
+    "rules": {
+      "description": "Catalog defect rules indexed by rule ID or as an array",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/DefectRule"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DefectRule"
+          }
+        }
+      ]
+    },
+    "invertedIndex": {
+      "type": "object",
+      "description": "ADR-004 Level 1 (Language) -> Level 2 (AST Node Kind) -> Level 3 (Candidate Entries)",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InvertedIndexEntry"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "DefectRule": {
+      "type": "object",
+      "required": [
+        "id",
+        "language",
+        "defectClass",
+        "category",
+        "severity",
+        "title",
+        "markerTokens",
+        "astPattern",
+        "diagnosticPacket",
+        "testAssertions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Unique defect rule identifier"
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "typescript",
+            "javascript",
+            "python",
+            "swift",
+            "go",
+            "rust"
+          ]
+        },
+        "defectClass": {
+          "type": "string",
+          "enum": [
+            "CLASS_A_SYNTACTIC",
+            "CLASS_B_TAINT",
+            "CLASS_C_SEMANTIC"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "RACE_CONDITION",
+            "MEMORY_LEAK",
+            "SECURITY_VULN",
+            "FATAL_CRASH",
+            "DATA_LOSS",
+            "RESOURCE_EXHAUSTION",
+            "DEADLOCK",
+            "LOGIC_ERROR",
+            "API_MISUSE"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "author": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "markerTokens": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "astPattern": {
+          "$ref": "#/$defs/ASTPattern"
+        },
+        "diagnosticPacket": {
+          "$ref": "#/$defs/DiagnosticPacket"
+        },
+        "testAssertions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestAssertion"
+          },
+          "minItems": 1
+        },
+        "circuitBreaker": {
+          "$ref": "#/$defs/CircuitBreakerAssertion"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ASTPattern": {
+      "type": "object",
+      "required": [
+        "rootNodeKinds",
+        "pattern"
+      ],
+      "properties": {
+        "rootNodeKinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "pattern": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "required": [
+                "context"
+              ],
+              "properties": {
+                "context": {
+                  "type": "string"
+                },
+                "selector": {
+                  "type": "string"
+                },
+                "strictness": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "inside": {
+          "type": ["string", "object"]
+        },
+        "notInside": {
+          "type": ["string", "object"]
+        },
+        "has": {
+          "type": ["string", "object"]
+        },
+        "notHas": {
+          "type": ["string", "object"]
+        },
+        "follows": {
+          "type": ["string", "object"]
+        },
+        "precedes": {
+          "type": ["string", "object"]
+        },
+        "stopBy": {
+          "type": ["string", "object"]
+        }
+      }
+    },
+    "DiagnosticPacket": {
+      "type": "object",
+      "required": [
+        "founderImpact",
+        "causalWhy",
+        "prescribedFix",
+        "prohibitedModifications",
+        "verificationDirective"
+      ],
+      "properties": {
+        "founderImpact": {
+          "type": "string",
+          "minLength": 15,
+          "description": "Explain Like I'm a Founder plain-English business consequence"
+        },
+        "causalWhy": {
+          "type": "string",
+          "minLength": 20,
+          "description": "Technical physics and failure mechanism explaining why this bug occurs"
+        },
+        "prescribedFix": {
+          "type": "object",
+          "required": [
+            "before",
+            "after",
+            "scope"
+          ],
+          "properties": {
+            "before": {
+              "type": "string"
+            },
+            "after": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "SURGICAL_BLOCK_REPLACE",
+                "LINE_REPLACE",
+                "WRAP_BLOCK"
+              ]
+            },
+            "strategy": {
+              "type": "string",
+              "enum": [
+                "ast_transform",
+                "replacement"
+              ]
+            },
+            "fixTemplate": {
+              "type": "string"
+            }
+          }
+        },
+        "prohibitedModifications": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "verificationDirective": {
+          "type": "string"
+        },
+        "semanticMicroPrompt": {
+          "type": "string"
+        }
+      }
+    },
+    "TestAssertion": {
+      "type": "object",
+      "required": [
+        "type",
+        "description",
+        "codeSnippet",
+        "expectedMatch"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "POSITIVE_MATCH",
+            "NEGATIVE_PASS",
+            "CIRCUIT_BREAKER"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "codeSnippet": {
+          "type": "string"
+        },
+        "expectedMatch": {
+          "type": "boolean"
+        },
+        "expectedLine": {
+          "type": "integer"
+        }
+      }
+    },
+    "CircuitBreakerAssertion": {
+      "type": "object",
+      "required": [
+        "defectiveSnippet",
+        "expectedMatch",
+        "postFixSnippet",
+        "verificationAssertions"
+      ],
+      "properties": {
+        "defectiveSnippet": {
+          "type": "string"
+        },
+        "expectedMatch": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "matchedNodeKind": {
+                  "type": "string"
+                },
+                "capturedMetavariables": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "postFixSnippet": {
+          "type": "string"
+        },
+        "verificationAssertions": {
+          "type": "object",
+          "required": [
+            "zeroMatchInvariant",
+            "syntaxTreeValid"
+          ],
+          "properties": {
+            "zeroMatchInvariant": {
+              "type": "boolean"
+            },
+            "syntaxTreeValid": {
+              "type": "boolean"
+            },
+            "runtimeExecutionCommand": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "InvertedIndexEntry": {
+      "type": "object",
+      "required": [
+        "ruleId",
+        "defectClass",
+        "markerToken",
+        "signatureHash",
+        "priority"
+      ],
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        },
+        "defectClass": {
+          "type": "string",
+          "enum": [
+            "CLASS_A_SYNTACTIC",
+            "CLASS_B_TAINT",
+            "CLASS_C_SEMANTIC"
+          ]
+        },
+        "markerToken": {
+          "type": "string"
+        },
+        "signatureHash": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

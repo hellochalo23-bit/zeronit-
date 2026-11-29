@@ -1,0 +1,27 @@
+{"at": "2026-10-15T20:54:21.474323+00:00", "type": "step", "step": "1", "status": "done", "chapter": null}
+{"at": "2026-10-15T20:54:50.769501+00:00", "type": "step", "step": "1.5", "status": "done", "chapter": null}
+{"at": "2026-10-15T20:55:20.912679+00:00", "type": "chapter-plan", "chapter": "ch1", "title": "Origin and Pain Point"}
+{"at": "2026-10-15T20:55:21.673676+00:00", "type": "chapter-plan", "chapter": "ch2", "title": "Architecture and Technical Moat"}
+{"at": "2026-10-15T20:55:22.423422+00:00", "type": "chapter-plan", "chapter": "ch3", "title": "Willingness to Pay and Monetization"}
+{"at": "2026-10-15T20:55:23.179862+00:00", "type": "chapter-plan", "chapter": "ch4", "title": "Competitive Dynamics"}
+{"at": "2026-10-15T20:55:23.939062+00:00", "type": "chapter-plan", "chapter": "ch5", "title": "Virality and Growth Engine"}
+{"at": "2026-10-15T20:55:24.690170+00:00", "type": "chapter-plan", "chapter": "ch6", "title": "Developer Pushback and Criticisms"}
+{"at": "2026-10-15T21:09:10.265492+00:00", "type": "step", "step": "2", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:10.962317+00:00", "type": "step", "step": "3", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:11.666680+00:00", "type": "step", "step": "4", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:12.374935+00:00", "type": "step", "step": "5", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:13.060101+00:00", "type": "step", "step": "6", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:13.755955+00:00", "type": "step", "step": "7", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:14.588496+00:00", "type": "step", "step": "8", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:15.289614+00:00", "type": "step", "step": "9", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:15.994056+00:00", "type": "step", "step": "10", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:16.688066+00:00", "type": "step", "step": "11", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:17.394754+00:00", "type": "step", "step": "12", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:18.092597+00:00", "type": "step", "step": "13", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:18.787896+00:00", "type": "step", "step": "14", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:19.556324+00:00", "type": "step", "step": "14.5", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:20.479739+00:00", "type": "step", "step": "15", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:21.208587+00:00", "type": "step", "step": "16", "status": "done", "chapter": null}
+{"at": "2026-10-15T21:09:21.926186+00:00", "type": "finish", "passed": false, "failed_checks": ["report-exists", "artifact:critic-findings-dialectic.json", "artifact:critic-findings-depth.json", "artifact:critic-findings-width.json", "artifact:critic-findings-instruction.json", "artifact:patch-log.json", "artifact:polish-log.json", "cite-check-resolved"]}
+{"at": "2026-10-15T21:09:42.278404+00:00", "type": "finish", "passed": false, "failed_checks": ["levers-rendered", "required-headings", "citation-density", "quote-integrity"]}
+{"at": "2026-10-15T21:09:50.513813+00:00", "type": "levers", "register": "analyze", "inference_depth": "deep"}

@@ -1,0 +1,56 @@
+{
+  "manifest_version": 1,
+  "vault_tag": "coderabbit-public-system-1cb272",
+  "profile": "light",
+  "profile_steps": [
+    "1",
+    "2",
+    "10",
+    "15",
+    "16"
+  ],
+  "status": "done",
+  "started_at": "2026-11-11T12:44:37.073859+00:00",
+  "updated_at": "2026-11-11T12:52:46.196150+00:00",
+  "budget_usd": null,
+  "blocked_on": null,
+  "steps": {
+    "1": {
+      "status": "done",
+      "finished_at": "2026-11-11T12:45:32.499778+00:00"
+    },
+    "2": {
+      "status": "done",
+      "finished_at": "2026-11-11T12:47:40.899980+00:00"
+    },
+    "10": {
+      "status": "done",
+      "finished_at": "2026-11-11T12:48:50.244612+00:00"
+    },
+    "15": {
+      "status": "done",
+      "finished_at": "2026-11-11T12:51:21.135194+00:00"
+    },
+    "16": {
+      "status": "done",
+      "finished_at": "2026-11-11T12:52:00.835643+00:00"
+    }
+  },
+  "chapters": {},
+  "spend": {
+    "estimated_usd": 0.0,
+    "sources_fetched": 0,
+    "notes_written": 0,
+    "agents_spawned": 0
+  },
+  "levers": {
+    "register": "survey",
+    "inference_depth": "standard",
+    "domain_notes": "Timestamp product surfaces and qualify interested-party claims."
+  },
+  "verify": {
+    "passed": true,
+    "at": "2026-11-11T12:52:46.171430+00:00",
+    "failed_checks": []
+  }
+}

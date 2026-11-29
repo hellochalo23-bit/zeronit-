@@ -1,0 +1,9 @@
+{
+  "findings": [
+    {
+      "title": "Monorepo cold-start latencies and sandbox compute limits",
+      "status": "addressed",
+      "severity": "high"
+    }
+  ]
+}

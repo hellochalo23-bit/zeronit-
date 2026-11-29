@@ -1,0 +1,8 @@
+{"at": "2026-11-11T12:45:32.500770+00:00", "type": "step", "step": "1", "status": "done", "chapter": null}
+{"at": "2026-11-11T12:47:40.901980+00:00", "type": "step", "step": "2", "status": "done", "chapter": null}
+{"at": "2026-11-11T12:48:50.245611+00:00", "type": "step", "step": "10", "status": "done", "chapter": null}
+{"at": "2026-11-11T12:49:53.130685+00:00", "type": "levers", "register": "survey", "inference_depth": "standard"}
+{"at": "2026-11-11T12:51:21.135194+00:00", "type": "step", "step": "15", "status": "done", "chapter": null}
+{"at": "2026-11-11T12:52:00.836643+00:00", "type": "step", "step": "16", "status": "done", "chapter": null}
+{"at": "2026-11-11T12:52:01.771127+00:00", "type": "finish", "passed": false, "failed_checks": ["length-in-range", "citation-density"]}
+{"at": "2026-11-11T12:52:46.189142+00:00", "type": "finish", "passed": true, "failed_checks": []}

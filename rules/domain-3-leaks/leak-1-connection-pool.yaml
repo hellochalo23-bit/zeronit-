@@ -1,0 +1,311 @@
+id: leak-1-connection-pool-typescript
+language: typescript
+category: MEMORY_LEAK
+severity: HIGH
+markerTokens:
+- connect
+matcher:
+  rule:
+    all:
+    - any:
+      # Defaulted and nested checkout targets: bind the released identifier.
+      - pattern: 'const { $PROP: $CLIENT = $DEFAULT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $PROP: $CLIENT = $DEFAULT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $PROP: $CLIENT = $DEFAULT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'const { $CLIENT = $DEFAULT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $CLIENT = $DEFAULT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $CLIENT = $DEFAULT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'const { $PROP: $CLIENT = $DEFAULT } = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $PROP: $CLIENT = $DEFAULT } = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $PROP: $CLIENT = $DEFAULT } = await $POOL.connect($$$ARGS);'
+      - pattern: 'const { $CLIENT = $DEFAULT } = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $CLIENT = $DEFAULT } = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $CLIENT = $DEFAULT } = await $POOL.connect($$$ARGS);'
+      - pattern: 'const { $OUTER: { $PROP: $CLIENT } } = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $OUTER: { $PROP: $CLIENT } } = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $OUTER: { $PROP: $CLIENT } } = await $POOL.connect($$$ARGS);'
+      - pattern: 'const { $OUTER: { $CLIENT } } = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $OUTER: { $CLIENT } } = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $OUTER: { $CLIENT } } = await $POOL.connect($$$ARGS);'
+      # Destructured as/satisfies checkouts precede generic assertion matching.
+      - all:
+        - any:
+          - pattern: 'const { $PROP: $CLIENT } = (await $POOL.connect($$$ARGS)) as $TYPE;'
+          - pattern: 'let { $PROP: $CLIENT } = (await $POOL.connect($$$ARGS)) as $TYPE;'
+          - pattern: 'var { $PROP: $CLIENT } = (await $POOL.connect($$$ARGS)) as $TYPE;'
+          - pattern: 'const { $CLIENT } = (await $POOL.connect($$$ARGS)) as $TYPE;'
+          - pattern: 'let { $CLIENT } = (await $POOL.connect($$$ARGS)) as $TYPE;'
+          - pattern: 'var { $CLIENT } = (await $POOL.connect($$$ARGS)) as $TYPE;'
+          - pattern: 'const { $PROP: $CLIENT } = (await $POOL.connect($$$ARGS)) satisfies $TYPE;'
+          - pattern: 'let { $PROP: $CLIENT } = (await $POOL.connect($$$ARGS)) satisfies $TYPE;'
+          - pattern: 'var { $PROP: $CLIENT } = (await $POOL.connect($$$ARGS)) satisfies $TYPE;'
+          - pattern: 'const { $CLIENT } = (await $POOL.connect($$$ARGS)) satisfies $TYPE;'
+          - pattern: 'let { $CLIENT } = (await $POOL.connect($$$ARGS)) satisfies $TYPE;'
+          - pattern: 'var { $CLIENT } = (await $POOL.connect($$$ARGS)) satisfies $TYPE;'
+          - pattern: 'const { $PROP: $CLIENT } = await $POOL.connect($$$ARGS) as $TYPE;'
+          - pattern: 'let { $PROP: $CLIENT } = await $POOL.connect($$$ARGS) as $TYPE;'
+          - pattern: 'var { $PROP: $CLIENT } = await $POOL.connect($$$ARGS) as $TYPE;'
+          - pattern: 'const { $CLIENT } = await $POOL.connect($$$ARGS) as $TYPE;'
+          - pattern: 'let { $CLIENT } = await $POOL.connect($$$ARGS) as $TYPE;'
+          - pattern: 'var { $CLIENT } = await $POOL.connect($$$ARGS) as $TYPE;'
+          - pattern: 'const { $PROP: $CLIENT } = await $POOL.connect($$$ARGS) satisfies $TYPE;'
+          - pattern: 'let { $PROP: $CLIENT } = await $POOL.connect($$$ARGS) satisfies $TYPE;'
+          - pattern: 'var { $PROP: $CLIENT } = await $POOL.connect($$$ARGS) satisfies $TYPE;'
+          - pattern: 'const { $CLIENT } = await $POOL.connect($$$ARGS) satisfies $TYPE;'
+          - pattern: 'let { $CLIENT } = await $POOL.connect($$$ARGS) satisfies $TYPE;'
+          - pattern: 'var { $CLIENT } = await $POOL.connect($$$ARGS) satisfies $TYPE;'
+        - has:
+            kind: variable_declarator
+            has:
+              field: name
+              has:
+                all:
+                - pattern: $CLIENT
+                - any:
+                  - kind: identifier
+                  - kind: shorthand_property_identifier_pattern
+                stopBy: end
+      - pattern: 'const { $PROP: $CLIENT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $PROP: $CLIENT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $PROP: $CLIENT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'const { $CLIENT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $CLIENT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $CLIENT }: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'const $CLIENT: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'let $CLIENT: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'var $CLIENT: $TYPE = await $POOL.connect($$$ARGS);'
+      - pattern: 'const { $PROP: $CLIENT } = await $POOL.connect($$$ARGS);'
+      - pattern: 'let { $PROP: $CLIENT } = await $POOL.connect($$$ARGS);'
+      - pattern: 'var { $PROP: $CLIENT } = await $POOL.connect($$$ARGS);'
+      - pattern: const { $CLIENT } = await $POOL.connect($$$ARGS);
+      - pattern: let { $CLIENT } = await $POOL.connect($$$ARGS);
+      - pattern: var { $CLIENT } = await $POOL.connect($$$ARGS);
+      - all:
+        - any:
+          - pattern: const $CLIENT = await $POOL.connect($$$ARGS) as $TYPE;
+          - pattern: let $CLIENT = await $POOL.connect($$$ARGS) as $TYPE;
+          - pattern: var $CLIENT = await $POOL.connect($$$ARGS) as $TYPE;
+          - pattern: const $CLIENT = (await $POOL.connect($$$ARGS)) as $TYPE;
+          - pattern: let $CLIENT = (await $POOL.connect($$$ARGS)) as $TYPE;
+          - pattern: var $CLIENT = (await $POOL.connect($$$ARGS)) as $TYPE;
+          - pattern: const $CLIENT = await $POOL.connect($$$ARGS) satisfies $TYPE;
+          - pattern: let $CLIENT = await $POOL.connect($$$ARGS) satisfies $TYPE;
+          - pattern: var $CLIENT = await $POOL.connect($$$ARGS) satisfies $TYPE;
+          - pattern: const $CLIENT = (await $POOL.connect($$$ARGS)) satisfies $TYPE;
+          - pattern: let $CLIENT = (await $POOL.connect($$$ARGS)) satisfies $TYPE;
+          - pattern: var $CLIENT = (await $POOL.connect($$$ARGS)) satisfies $TYPE;
+        - has:
+            kind: variable_declarator
+            has:
+              field: name
+              kind: identifier
+      - pattern: const $CLIENT = await $POOL.connect($$$ARGS);
+      - pattern: let $CLIENT = await $POOL.connect($$$ARGS);
+      - pattern: var $CLIENT = await $POOL.connect($$$ARGS);
+    - not:
+        precedes:
+          any:
+          - pattern: try { $$$TRY_BODY } finally { $CLIENT.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } finally { await $CLIENT.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } finally { $CLIENT?.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } finally { await $CLIENT?.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } finally { $$$BEFORE; $CLIENT.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } finally { $$$BEFORE; await $CLIENT.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } finally { $$$BEFORE; $CLIENT?.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } finally { $$$BEFORE; await $CLIENT?.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } finally { $CLIENT.release($$$REL_ARGS); $$$AFTER;
+              }
+          - pattern: try { $$$TRY_BODY } finally { await $CLIENT.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } finally { $CLIENT?.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } finally { await $CLIENT?.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } finally { $$$BEFORE; $CLIENT.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } finally { $$$BEFORE; await $CLIENT.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } finally { $$$BEFORE; $CLIENT?.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } finally { $$$BEFORE; await $CLIENT?.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $CLIENT.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              await $CLIENT.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $CLIENT?.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              await $CLIENT?.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $$$BEFORE; $CLIENT.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $$$BEFORE; await $CLIENT.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $$$BEFORE; $CLIENT?.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $$$BEFORE; await $CLIENT?.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $CLIENT.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              await $CLIENT.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $CLIENT?.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              await $CLIENT?.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $$$BEFORE; $CLIENT.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $$$BEFORE; await $CLIENT.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $$$BEFORE; $CLIENT?.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch ($$$C_ARGS) { $$$C_BODY } finally {
+              $$$BEFORE; await $CLIENT?.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $CLIENT.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { await $CLIENT.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $CLIENT?.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { await $CLIENT?.release($$$REL_ARGS);
+              }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $$$BEFORE;
+              $CLIENT.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $$$BEFORE;
+              await $CLIENT.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $$$BEFORE;
+              $CLIENT?.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $$$BEFORE;
+              await $CLIENT?.release($$$REL_ARGS); }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $CLIENT.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { await $CLIENT.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $CLIENT?.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { await $CLIENT?.release($$$REL_ARGS);
+              $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $$$BEFORE;
+              $CLIENT.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $$$BEFORE;
+              await $CLIENT.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $$$BEFORE;
+              $CLIENT?.release($$$REL_ARGS); $$$AFTER; }
+          - pattern: try { $$$TRY_BODY } catch { $$$C_BODY } finally { $$$BEFORE;
+              await $CLIENT?.release($$$REL_ARGS); $$$AFTER; }
+          stopBy: neighbor
+founderImpact: Failed requests can consume every database connection and prevent customers
+  from using the service.
+causalWhy: An exception or early return after a direct lexical pool checkout can skip
+  ordinary release code and exhaust a finite pool. This Class A matcher suppresses
+  an immediately following try/finally or try/catch/finally containing a direct release
+  of the captured lease among other statements. Statements before release can still
+  throw; the suppression does not prove guaranteed cleanup. Provider-supported context
+  managers such as with pool.connection() are intended safe ownership idioms and are
+  not flagged by this direct checkout rule; their actual release protocol is not verified.
+prescribedFix:
+  before: "async function handleRequest(sql: string) {\n  const client = await pool.connect();\n\
+    \  await client.query(sql);\n  client.release();\n}\n"
+  after: "async function handleRequest(sql: string) {\n  const client = await pool.connect();\n\
+    \  try {\n    if (sql === \"EARLY\") return;\n    await client.query(sql);\n \
+    \ } finally {\n    client.release();\n  }\n}\n"
+guardrails:
+  prohibitedModifications:
+  - Preserve request signatures, query behavior and exception propagation.
+  - Do not return a lease twice or transfer ownership without review.
+  scope: 'Class A syntax candidate: direct const/let/var await pool.connect() or pool.getconn()
+    assignments; immediately following try/finally or try/catch/finally only. with
+    pool.connection() context-manager idioms are outside direct checkout matching,
+    with safety dependent on the actual provider. No inter-procedural call graphs,
+    aliases, wrapper ownership, asyncpg acquire, or exception analysis of preceding
+    cleanup statements. TypeScript release syntax includes synchronous, awaited, optional
+    receiver and awaited optional receiver calls; actual driver contracts and non-null
+    lease ownership are not proven. Single shorthand object-destructuring checkouts
+    bind the inner client identifier. Single-property aliases bind the local client
+    identifier. Nested, defaulted and multi-property destructuring are not established.'
+  verificationDirective: Verify the actual pool API and ownership, then test success,
+    exception and early-return paths with the project database integration suite.
+---
+id: leak-1-connection-pool-python
+language: python
+category: MEMORY_LEAK
+severity: HIGH
+markerTokens:
+- getconn
+- acquire
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: '$CONN: $TYPE = $POOL.getconn($$$ARGS)'
+      - pattern: '$CONN: $TYPE = await $POOL.acquire($$$ARGS)'
+      - pattern: $CONN, $$$REST = $POOL.getconn($$$ARGS)
+      - pattern: $CONN, $$$REST = await $POOL.acquire($$$ARGS)
+      - pattern: $CONN = $POOL.getconn($$$ARGS)
+      - pattern: $CONN = await $POOL.acquire($$$ARGS)
+    - not:
+        inside:
+          kind: expression_statement
+          precedes:
+            any:
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $POOL.putconn($CONN)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $POOL.putconn($CONN,\
+                \ $$$PUT_ARGS)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    $POOL.putconn($CONN)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    $POOL.putconn($CONN,\
+                \ $$$PUT_ARGS)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $POOL.putconn($CONN)\n\
+                \    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $POOL.putconn($CONN,\
+                \ $$$PUT_ARGS)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    $POOL.putconn($CONN)\n\
+                \    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    $POOL.putconn($CONN,\
+                \ $$$PUT_ARGS)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    await $POOL.release($CONN)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    await $POOL.release($CONN, $$$PUT_ARGS)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    await $POOL.release($CONN)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    await $POOL.release($CONN, $$$PUT_ARGS)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    await $POOL.release($CONN)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    await $POOL.release($CONN, $$$PUT_ARGS)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    await $POOL.release($CONN)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    await $POOL.release($CONN, $$$PUT_ARGS)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $POOL.release($CONN)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $POOL.release($CONN, $$$PUT_ARGS)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    $POOL.release($CONN)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    $POOL.release($CONN, $$$PUT_ARGS)"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $POOL.release($CONN)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $POOL.release($CONN, $$$PUT_ARGS)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    $POOL.release($CONN)\n    $$$AFTER"
+            - pattern: "try:\n    $$$TRY_BODY\nfinally:\n    $$$BEFORE\n    $POOL.release($CONN, $$$PUT_ARGS)\n    $$$AFTER"
+            stopBy: neighbor
+          stopBy: neighbor
+founderImpact: Failed requests can consume every database connection and prevent customers
+  from using the service.
+causalWhy: An exception or early return after a direct lexical pool checkout can skip
+  ordinary release code and exhaust a finite pool. This Class A matcher suppresses
+  an immediately following try/finally containing a direct release of the captured
+  lease among other statements. Statements before release can still throw; the suppression
+  does not prove guaranteed cleanup. Provider-supported context managers such as with
+  pool.connection() are intended safe ownership idioms and are not flagged by this
+  direct checkout rule; their actual release protocol is not verified.
+prescribedFix:
+  before: "def handle_request(sql):\n    conn = pool.getconn()\n    conn.query(sql)\n\
+    \    pool.putconn(conn)\n"
+  after: "def handle_request(sql):\n    conn = pool.getconn()\n    try:\n        if\
+    \ sql == \"EARLY\":\n            return\n        conn.query(sql)\n    finally:\n\
+    \        pool.putconn(conn)\n"
+guardrails:
+  prohibitedModifications:
+  - Preserve request signatures, query behavior and exception propagation.
+  - Do not return a lease twice or transfer ownership without review.
+  scope: "Class A syntax candidate: direct pool.getconn() or await pool.acquire() assignments; immediately following try/finally only. with pool.connection() and async with pool.acquire() context-manager idioms are outside direct checkout matching, with safety dependent on the actual provider. No inter-procedural call graphs, aliases, wrapper ownership, or exception analysis of preceding cleanup statements. Release suppression is syntactic: pool.release(conn) is safe only for a provider with synchronous release; the matcher does not verify driver identity or correlate checkout and release APIs."
+  verificationDirective: Verify the actual pool API and ownership, then test success,
+    exception and early-return paths with the project database integration suite.

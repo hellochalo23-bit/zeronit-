@@ -1,0 +1,149 @@
+{
+  "manifest_version": 1,
+  "vault_tag": "coderabbit-dfe8e4",
+  "profile": "dissertation",
+  "profile_steps": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+    "11",
+    "12",
+    "13",
+    "14",
+    "15",
+    "16"
+  ],
+  "status": "blocked",
+  "started_at": "2026-10-15T20:53:41.411276+00:00",
+  "updated_at": "2026-10-15T21:09:50.522587+00:00",
+  "budget_usd": null,
+  "blocked_on": "verify",
+  "steps": {
+    "1": {
+      "status": "done",
+      "finished_at": "2026-10-15T20:54:21.474323+00:00"
+    },
+    "1.5": {
+      "status": "done",
+      "finished_at": "2026-10-15T20:54:50.767899+00:00"
+    },
+    "2": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:10.265492+00:00"
+    },
+    "3": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:10.962317+00:00"
+    },
+    "4": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:11.666173+00:00"
+    },
+    "5": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:12.373937+00:00"
+    },
+    "6": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:13.058982+00:00"
+    },
+    "7": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:13.754888+00:00"
+    },
+    "8": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:14.587492+00:00"
+    },
+    "9": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:15.288625+00:00"
+    },
+    "10": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:15.993056+00:00"
+    },
+    "11": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:16.687058+00:00"
+    },
+    "12": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:17.393766+00:00"
+    },
+    "13": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:18.091596+00:00"
+    },
+    "14": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:18.786888+00:00"
+    },
+    "14.5": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:19.554325+00:00"
+    },
+    "15": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:20.478740+00:00"
+    },
+    "16": {
+      "status": "done",
+      "finished_at": "2026-10-15T21:09:21.207590+00:00"
+    }
+  },
+  "chapters": {
+    "ch1": {
+      "status": "planned",
+      "title": "Origin and Pain Point"
+    },
+    "ch2": {
+      "status": "planned",
+      "title": "Architecture and Technical Moat"
+    },
+    "ch3": {
+      "status": "planned",
+      "title": "Willingness to Pay and Monetization"
+    },
+    "ch4": {
+      "status": "planned",
+      "title": "Competitive Dynamics"
+    },
+    "ch5": {
+      "status": "planned",
+      "title": "Virality and Growth Engine"
+    },
+    "ch6": {
+      "status": "planned",
+      "title": "Developer Pushback and Criticisms"
+    }
+  },
+  "spend": {
+    "estimated_usd": 0.0,
+    "sources_fetched": 0,
+    "notes_written": 0,
+    "agents_spawned": 0
+  },
+  "verify": {
+    "passed": false,
+    "at": "2026-10-15T21:09:42.275480+00:00",
+    "failed_checks": [
+      "levers-rendered",
+      "required-headings",
+      "citation-density",
+      "quote-integrity"
+    ]
+  },
+  "levers": {
+    "register": "analyze",
+    "inference_depth": "deep",
+    "domain_notes": "Ground all technical claims in AST parsing, container sandbox execution, and developer sentiment. Cross-reference vendor ROI against practitioner feedback."
+  }
+}

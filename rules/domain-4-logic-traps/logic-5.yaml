@@ -1,0 +1,138 @@
+id: logic-5-python
+language: python
+category: FATAL_CRASH
+severity: HIGH
+markerToken: except
+markerTokens:
+- except
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: "try:\n    $$$TRY\nexcept ValueError or TypeError:\n    $$$HANDLER"
+        strictness: cst
+    - pattern:
+        context: "try:\n    $$$TRY\nexcept TypeError or ValueError:\n    $$$HANDLER"
+        strictness: cst
+founderImpact: An error handler can fail to catch the record error and terminate processing.
+causalWhy: Boolean or evaluates to the first truthy exception class, rather than an
+  exception tuple, so the other named exception escapes.
+prescribedFix:
+  before: "try:\n    raise TypeError(\"bad record\")\nexcept ValueError or TypeError:\n\
+    \    pass\n"
+  after: "try:\n    raise TypeError(\"bad record\")\nexcept (ValueError, TypeError):\n\
+    \    pass\n"
+test_broken: "try:\n    raise TypeError(\"bad record\")\nexcept ValueError or TypeError:\n\
+  \    pass\n"
+test_clean: "try:\n    raise TypeError(\"bad record\")\nexcept (ValueError, TypeError):\n\
+  \    pass\n"
+guardrails:
+  scope: Only the built-in ValueError/TypeError disjunction; not intentional bare-except
+    policies, external JSON parsing or CA-4 promise discard. The two named built-ins
+    must not be shadowed.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5
+---
+id: logic-5-typescript
+language: typescript
+category: FATAL_CRASH
+severity: HIGH
+markerToken: Promise
+markerTokens:
+- Promise
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR; })
+        strictness: cst
+    - pattern:
+        context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR })
+        strictness: cst
+founderImpact: A failed operation can leave its caller waiting and terminate the Node
+  worker.
+causalWhy: An async executor returns a separate rejected promise that the Promise
+  constructor ignores. Its synchronous-looking throw does not reject the outer promise
+  and escapes error handling.
+prescribedFix:
+  before: 'const pending=new Promise(async(resolve,reject)=>{throw new Error("write
+    failed");});
+
+    '
+  after: 'const pending=new Promise((resolve,reject)=>{throw new Error("write failed");});pending.catch(()=>{});
+
+    '
+test_broken: 'const pending=new Promise(async(resolve,reject)=>{throw new Error("write
+  failed");});
+
+  '
+test_clean: 'const pending=new Promise((resolve,reject)=>{throw new Error("write failed");});pending.catch(()=>{});
+
+  '
+guardrails:
+  scope: Only an async Promise executor with a direct unconditional throw and no other
+    statements. Separate from CA-4 discarded HTTP-side-effect calls; no async-map
+    or event-handler inference.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5
+---
+id: logic-5-javascript
+language: javascript
+category: FATAL_CRASH
+severity: HIGH
+markerToken: Promise
+markerTokens:
+- Promise
+matcher:
+  rule:
+    any:
+    - pattern:
+        context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR; })
+        strictness: cst
+    - pattern:
+        context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR })
+        strictness: cst
+founderImpact: A failed operation can leave its caller waiting and terminate the Node
+  worker.
+causalWhy: An async executor returns a separate rejected promise that the Promise
+  constructor ignores. Its synchronous-looking throw does not reject the outer promise
+  and escapes error handling.
+prescribedFix:
+  before: 'const pending=new Promise(async(resolve,reject)=>{throw new Error("write
+    failed");});
+
+    '
+  after: 'const pending=new Promise((resolve,reject)=>{throw new Error("write failed");});pending.catch(()=>{});
+
+    '
+test_broken: 'const pending=new Promise(async(resolve,reject)=>{throw new Error("write
+  failed");});
+
+  '
+test_clean: 'const pending=new Promise((resolve,reject)=>{throw new Error("write failed");});pending.catch(()=>{});
+
+  '
+guardrails:
+  scope: Only an async Promise executor with a direct unconditional throw and no other
+    statements. Separate from CA-4 discarded HTTP-side-effect calls; no async-map
+    or event-handler inference.
+  prohibitedModifications:
+  - Do not change unrelated API behavior or suppress findings by path/name.
+  verificationDirective: Run both executable fixtures and the live compiler before
+    admission.
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5

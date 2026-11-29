@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zeronit"
+version = "1.0.0"
+description = "Local-first, outage-only AST + dual-model semantic code review engine with zero style noise."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6.0"]
+
+[project.scripts]
+zeronit = "zeronit:cli_entry"
+
+[tool.setuptools]
+py-modules = ["zeronit", "codex_bridge", "gemini_bridge"]
+
+[tool.setuptools.packages.find]
+include = ["src*"]

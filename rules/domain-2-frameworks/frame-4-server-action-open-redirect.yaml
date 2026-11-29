@@ -1,0 +1,806 @@
+id: frame-4-server-action-open-redirect-typescript
+language: typescript
+category: SECURITY_VULN
+severity: HIGH
+markerTokens:
+  - redirect
+  - formData
+  - searchParams
+matcher:
+  rule:
+    all:
+      - pattern: redirect($TARGET)
+      - any:
+          - all:
+              - has:
+                  all:
+                    - kind: arguments
+                    - has:
+                        any: &id004
+                          - any: &id001
+                              - any:
+                                  - pattern: formData.get($KEY)
+                                  - pattern: await formData.get($KEY)
+                              - any:
+                                  - pattern: searchParams.get($KEY)
+                                  - pattern: await searchParams.get($KEY)
+                          - all:
+                              - kind: as_expression
+                              - has:
+                                  any: *id001
+                          - all:
+                              - kind: non_null_expression
+                              - has:
+                                  any: *id001
+                  field: arguments
+              - inside:
+                  all: &id003
+                    - any:
+                        - kind: expression_statement
+                        - kind: return_statement
+                        - kind: lexical_declaration
+                    - inside:
+                        all:
+                          - kind: statement_block
+                          - inside:
+                              all:
+                                - any:
+                                    - kind: function_declaration
+                                    - kind: arrow_function
+                                    - kind: function_expression
+                                - regex: ^async\b
+                              field: body
+                          - any:
+                              - has:
+                                  all:
+                                    - kind: expression_statement
+                                    - has:
+                                        all:
+                                          - kind: string
+                                          - regex: ^(?:"use server"|'use server')$
+                                    - not:
+                                        follows:
+                                          not:
+                                            any:
+                                              - all:
+                                                  - kind: expression_statement
+                                                  - has:
+                                                      kind: string
+                                              - kind: comment
+                                              - regex: ^\{$
+                                          stopBy: end
+                              - inside:
+                                  all:
+                                    - any:
+                                        - all:
+                                            - kind: function_declaration
+                                            - inside:
+                                                all: &id002
+                                                  - kind: export_statement
+                                                  - inside:
+                                                      kind: program
+                                        - all:
+                                            - any:
+                                                - kind: arrow_function
+                                                - kind: function_expression
+                                            - inside:
+                                                all:
+                                                  - kind: variable_declarator
+                                                  - inside:
+                                                      all:
+                                                        - kind: lexical_declaration
+                                                        - inside:
+                                                            all: *id002
+                                    - inside:
+                                        all:
+                                          - kind: program
+                                          - has:
+                                              all:
+                                                - kind: expression_statement
+                                                - has:
+                                                    all:
+                                                      - kind: string
+                                                      - regex: ^(?:"use server"|'use server')$
+                                                - not:
+                                                    follows:
+                                                      not:
+                                                        any:
+                                                          - all:
+                                                              - kind: expression_statement
+                                                              - has:
+                                                                  kind: string
+                                                          - kind: comment
+                                                          - regex: ^\{$
+                                                      stopBy: end
+                                        stopBy: end
+                                  field: body
+                  stopBy:
+                    any:
+                      - &id009
+                        any:
+                          - kind: function_declaration
+                          - kind: function_expression
+                          - kind: arrow_function
+                          - kind: generator_function
+                          - kind: generator_function_declaration
+                          - kind: method_definition
+                          - kind: class_static_block
+                          - kind: class_body
+                      - kind: statement_block
+          - inside:
+              all:
+                - all: *id003
+                - follows:
+                    all:
+                      - kind: lexical_declaration
+                      - regex: ^const\b
+                      - has:
+                          all:
+                            - kind: variable_declarator
+                            - has:
+                                all:
+                                  - kind: identifier
+                                  - pattern: $TARGET
+                                field: name
+                            - has:
+                                any: *id004
+                                field: value
+                    stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  all:
+                                    - pattern: $TARGET !== $ALLOWED
+                                    - has:
+                                        all: &id006
+                                          - kind: string
+                                          - regex: ^(?:"/(?:[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?)?"|'/(?:[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?)?')$
+                                        field: right
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id005
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id005
+                            field: consequence
+                      stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  all:
+                                    - pattern: $LEFT && $RIGHT
+                                    - has:
+                                        all:
+                                          - pattern: $TARGET !== $FIRST_PATH
+                                          - has:
+                                              all: *id006
+                                              field: right
+                                        field: left
+                                    - has:
+                                        all:
+                                          - pattern: $TARGET !== $SECOND_PATH
+                                          - has:
+                                              all: *id006
+                                              field: right
+                                        field: right
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id007
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id007
+                            field: consequence
+                      stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  pattern: '!$TARGET || !$TARGET.startsWith("/") || $TARGET.startsWith("//")
+                                    || $TARGET.includes("\\") || /[\u0000-\u0020]/.test($TARGET)'
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id008
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id008
+                            field: consequence
+                      stopBy: end
+              stopBy:
+                any:
+                  - *id009
+                  - kind: statement_block
+founderImpact: A caller can turn a trusted action URL into a redirect to an external destination.
+causalWhy: Next.js redirect accepts absolute URLs. Passing an unchecked request value lets a caller pick the
+  redirect origin.
+prescribedFix:
+  before: |
+    'use server';
+    import { redirect } from "next/navigation";
+
+    export async function finish(formData) {
+      const target = formData.get("continue");
+      redirect(target);
+    }
+  after: |
+    'use server';
+    import { redirect } from "next/navigation";
+
+    function isSafeRedirect(target) {
+      return target === "/account" || target === "/settings";
+    }
+
+    export async function finish(formData) {
+      const target = formData.get("continue");
+      redirect(isSafeRedirect(target) ? target : "/account");
+    }
+guardrails:
+  scope: Matches direct formData/searchParams.get values and same-block const bindings passed to redirect.
+    Recognizes a preceding unconditional exit when the same value differs from one or two exact local paths,
+    or the full slash, backslash, and ASCII control check. Review delegated validators using their implementation.
+    A helper name or slash-prefix check does not establish a local destination.
+  prohibitedModifications:
+    - Keep the action or route contract and unrelated behavior intact.
+    - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Assert the resulting origin for absolute, protocol-relative, backslash, control-character,
+    and allowed destinations.
+---
+id: frame-4-server-action-open-redirect-tsx
+language: tsx
+category: SECURITY_VULN
+severity: HIGH
+markerTokens:
+  - redirect
+  - formData
+  - searchParams
+matcher:
+  rule:
+    all:
+      - pattern: redirect($TARGET)
+      - any:
+          - all:
+              - has:
+                  all:
+                    - kind: arguments
+                    - has:
+                        any: &id004
+                          - any: &id001
+                              - any:
+                                  - pattern: formData.get($KEY)
+                                  - pattern: await formData.get($KEY)
+                              - any:
+                                  - pattern: searchParams.get($KEY)
+                                  - pattern: await searchParams.get($KEY)
+                          - all:
+                              - kind: as_expression
+                              - has:
+                                  any: *id001
+                          - all:
+                              - kind: non_null_expression
+                              - has:
+                                  any: *id001
+                  field: arguments
+              - inside:
+                  all: &id003
+                    - any:
+                        - kind: expression_statement
+                        - kind: return_statement
+                        - kind: lexical_declaration
+                    - inside:
+                        all:
+                          - kind: statement_block
+                          - inside:
+                              all:
+                                - any:
+                                    - kind: function_declaration
+                                    - kind: arrow_function
+                                    - kind: function_expression
+                                - regex: ^async\b
+                              field: body
+                          - any:
+                              - has:
+                                  all:
+                                    - kind: expression_statement
+                                    - has:
+                                        all:
+                                          - kind: string
+                                          - regex: ^(?:"use server"|'use server')$
+                                    - not:
+                                        follows:
+                                          not:
+                                            any:
+                                              - all:
+                                                  - kind: expression_statement
+                                                  - has:
+                                                      kind: string
+                                              - kind: comment
+                                              - regex: ^\{$
+                                          stopBy: end
+                              - inside:
+                                  all:
+                                    - any:
+                                        - all:
+                                            - kind: function_declaration
+                                            - inside:
+                                                all: &id002
+                                                  - kind: export_statement
+                                                  - inside:
+                                                      kind: program
+                                        - all:
+                                            - any:
+                                                - kind: arrow_function
+                                                - kind: function_expression
+                                            - inside:
+                                                all:
+                                                  - kind: variable_declarator
+                                                  - inside:
+                                                      all:
+                                                        - kind: lexical_declaration
+                                                        - inside:
+                                                            all: *id002
+                                    - inside:
+                                        all:
+                                          - kind: program
+                                          - has:
+                                              all:
+                                                - kind: expression_statement
+                                                - has:
+                                                    all:
+                                                      - kind: string
+                                                      - regex: ^(?:"use server"|'use server')$
+                                                - not:
+                                                    follows:
+                                                      not:
+                                                        any:
+                                                          - all:
+                                                              - kind: expression_statement
+                                                              - has:
+                                                                  kind: string
+                                                          - kind: comment
+                                                          - regex: ^\{$
+                                                      stopBy: end
+                                        stopBy: end
+                                  field: body
+                  stopBy:
+                    any:
+                      - &id009
+                        any:
+                          - kind: function_declaration
+                          - kind: function_expression
+                          - kind: arrow_function
+                          - kind: generator_function
+                          - kind: generator_function_declaration
+                          - kind: method_definition
+                          - kind: class_static_block
+                          - kind: class_body
+                      - kind: statement_block
+          - inside:
+              all:
+                - all: *id003
+                - follows:
+                    all:
+                      - kind: lexical_declaration
+                      - regex: ^const\b
+                      - has:
+                          all:
+                            - kind: variable_declarator
+                            - has:
+                                all:
+                                  - kind: identifier
+                                  - pattern: $TARGET
+                                field: name
+                            - has:
+                                any: *id004
+                                field: value
+                    stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  all:
+                                    - pattern: $TARGET !== $ALLOWED
+                                    - has:
+                                        all: &id006
+                                          - kind: string
+                                          - regex: ^(?:"/(?:[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?)?"|'/(?:[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?)?')$
+                                        field: right
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id005
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id005
+                            field: consequence
+                      stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  all:
+                                    - pattern: $LEFT && $RIGHT
+                                    - has:
+                                        all:
+                                          - pattern: $TARGET !== $FIRST_PATH
+                                          - has:
+                                              all: *id006
+                                              field: right
+                                        field: left
+                                    - has:
+                                        all:
+                                          - pattern: $TARGET !== $SECOND_PATH
+                                          - has:
+                                              all: *id006
+                                              field: right
+                                        field: right
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id007
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id007
+                            field: consequence
+                      stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  pattern: '!$TARGET || !$TARGET.startsWith("/") || $TARGET.startsWith("//")
+                                    || $TARGET.includes("\\") || /[\u0000-\u0020]/.test($TARGET)'
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id008
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id008
+                            field: consequence
+                      stopBy: end
+              stopBy:
+                any:
+                  - *id009
+                  - kind: statement_block
+founderImpact: A caller can turn a trusted action URL into a redirect to an external destination.
+causalWhy: Next.js redirect accepts absolute URLs. Passing an unchecked request value lets a caller pick the
+  redirect origin.
+prescribedFix:
+  before: |
+    'use server';
+    import { redirect } from "next/navigation";
+
+    export async function finish(formData) {
+      const target = formData.get("continue");
+      redirect(target);
+    }
+  after: |
+    'use server';
+    import { redirect } from "next/navigation";
+
+    function isSafeRedirect(target) {
+      return target === "/account" || target === "/settings";
+    }
+
+    export async function finish(formData) {
+      const target = formData.get("continue");
+      redirect(isSafeRedirect(target) ? target : "/account");
+    }
+guardrails:
+  scope: Matches direct formData/searchParams.get values and same-block const bindings passed to redirect.
+    Recognizes a preceding unconditional exit when the same value differs from one or two exact local paths,
+    or the full slash, backslash, and ASCII control check. Review delegated validators using their implementation.
+    A helper name or slash-prefix check does not establish a local destination.
+  prohibitedModifications:
+    - Keep the action or route contract and unrelated behavior intact.
+    - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Assert the resulting origin for absolute, protocol-relative, backslash, control-character,
+    and allowed destinations.
+---
+id: frame-4-server-action-open-redirect-javascript
+language: javascript
+category: SECURITY_VULN
+severity: HIGH
+markerTokens:
+  - redirect
+  - formData
+  - searchParams
+matcher:
+  rule:
+    all:
+      - pattern: redirect($TARGET)
+      - any:
+          - all:
+              - has:
+                  all:
+                    - kind: arguments
+                    - has:
+                        any: &id003
+                          - any:
+                              - pattern: formData.get($KEY)
+                              - pattern: await formData.get($KEY)
+                          - any:
+                              - pattern: searchParams.get($KEY)
+                              - pattern: await searchParams.get($KEY)
+                  field: arguments
+              - inside:
+                  all: &id002
+                    - any:
+                        - kind: expression_statement
+                        - kind: return_statement
+                        - kind: lexical_declaration
+                    - inside:
+                        all:
+                          - kind: statement_block
+                          - inside:
+                              all:
+                                - any:
+                                    - kind: function_declaration
+                                    - kind: arrow_function
+                                    - kind: function_expression
+                                - regex: ^async\b
+                              field: body
+                          - any:
+                              - has:
+                                  all:
+                                    - kind: expression_statement
+                                    - has:
+                                        all:
+                                          - kind: string
+                                          - regex: ^(?:"use server"|'use server')$
+                                    - not:
+                                        follows:
+                                          not:
+                                            any:
+                                              - all:
+                                                  - kind: expression_statement
+                                                  - has:
+                                                      kind: string
+                                              - kind: comment
+                                              - regex: ^\{$
+                                          stopBy: end
+                              - inside:
+                                  all:
+                                    - any:
+                                        - all:
+                                            - kind: function_declaration
+                                            - inside:
+                                                all: &id001
+                                                  - kind: export_statement
+                                                  - inside:
+                                                      kind: program
+                                        - all:
+                                            - any:
+                                                - kind: arrow_function
+                                                - kind: function_expression
+                                            - inside:
+                                                all:
+                                                  - kind: variable_declarator
+                                                  - inside:
+                                                      all:
+                                                        - kind: lexical_declaration
+                                                        - inside:
+                                                            all: *id001
+                                    - inside:
+                                        all:
+                                          - kind: program
+                                          - has:
+                                              all:
+                                                - kind: expression_statement
+                                                - has:
+                                                    all:
+                                                      - kind: string
+                                                      - regex: ^(?:"use server"|'use server')$
+                                                - not:
+                                                    follows:
+                                                      not:
+                                                        any:
+                                                          - all:
+                                                              - kind: expression_statement
+                                                              - has:
+                                                                  kind: string
+                                                          - kind: comment
+                                                          - regex: ^\{$
+                                                      stopBy: end
+                                        stopBy: end
+                                  field: body
+                  stopBy:
+                    any:
+                      - &id008
+                        any:
+                          - kind: function_declaration
+                          - kind: function_expression
+                          - kind: arrow_function
+                          - kind: generator_function
+                          - kind: generator_function_declaration
+                          - kind: method_definition
+                          - kind: class_static_block
+                          - kind: class_body
+                      - kind: statement_block
+          - inside:
+              all:
+                - all: *id002
+                - follows:
+                    all:
+                      - kind: lexical_declaration
+                      - regex: ^const\b
+                      - has:
+                          all:
+                            - kind: variable_declarator
+                            - has:
+                                all:
+                                  - kind: identifier
+                                  - pattern: $TARGET
+                                field: name
+                            - has:
+                                any: *id003
+                                field: value
+                    stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  all:
+                                    - pattern: $TARGET !== $ALLOWED
+                                    - has:
+                                        all: &id005
+                                          - kind: string
+                                          - regex: ^(?:"/(?:[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?)?"|'/(?:[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?)?')$
+                                        field: right
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id004
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id004
+                            field: consequence
+                      stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  all:
+                                    - pattern: $LEFT && $RIGHT
+                                    - has:
+                                        all:
+                                          - pattern: $TARGET !== $FIRST_PATH
+                                          - has:
+                                              all: *id005
+                                              field: right
+                                        field: left
+                                    - has:
+                                        all:
+                                          - pattern: $TARGET !== $SECOND_PATH
+                                          - has:
+                                              all: *id005
+                                              field: right
+                                        field: right
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id006
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id006
+                            field: consequence
+                      stopBy: end
+                - not:
+                    follows:
+                      all:
+                        - kind: if_statement
+                        - has:
+                            all:
+                              - kind: parenthesized_expression
+                              - has:
+                                  pattern: '!$TARGET || !$TARGET.startsWith("/") || $TARGET.startsWith("//")
+                                    || $TARGET.includes("\\") || /[\u0000-\u0020]/.test($TARGET)'
+                            field: condition
+                        - has:
+                            any:
+                              - any: &id007
+                                  - kind: return_statement
+                                  - kind: throw_statement
+                              - all:
+                                  - kind: statement_block
+                                  - has:
+                                      any: *id007
+                            field: consequence
+                      stopBy: end
+              stopBy:
+                any:
+                  - *id008
+                  - kind: statement_block
+founderImpact: A caller can turn a trusted action URL into a redirect to an external destination.
+causalWhy: Next.js redirect accepts absolute URLs. Passing an unchecked request value lets a caller pick the
+  redirect origin.
+prescribedFix:
+  before: |
+    'use server';
+    import { redirect } from "next/navigation";
+
+    export async function finish(formData) {
+      const target = formData.get("continue");
+      redirect(target);
+    }
+  after: |
+    'use server';
+    import { redirect } from "next/navigation";
+
+    function isSafeRedirect(target) {
+      return target === "/account" || target === "/settings";
+    }
+
+    export async function finish(formData) {
+      const target = formData.get("continue");
+      redirect(isSafeRedirect(target) ? target : "/account");
+    }
+guardrails:
+  scope: Matches direct formData/searchParams.get values and same-block const bindings passed to redirect.
+    Recognizes a preceding unconditional exit when the same value differs from one or two exact local paths,
+    or the full slash, backslash, and ASCII control check. Review delegated validators using their implementation.
+    A helper name or slash-prefix check does not establish a local destination.
+  prohibitedModifications:
+    - Keep the action or route contract and unrelated behavior intact.
+    - Keep secrets server-side and preserve the intended authorization policy.
+  verificationDirective: Assert the resulting origin for absolute, protocol-relative, backslash, control-character,
+    and allowed destinations.

@@ -1,0 +1,143 @@
+# ZeroNit Master Error Book — Volume 2: Python Backend
+# Rule: py-concurrency-001
+id: "py-concurrency-001"
+language: "python"
+category: "RACE_CONDITION"
+severity: "CRITICAL"
+
+markerTokens:
+  - "async"
+
+matcher:
+  rule:
+    all:
+      - any:
+          - pattern:
+              context: $CACHE[$KEY] = $VAL
+              selector: assignment
+          - pattern:
+              context: $CACHE[$KEY] += $VAL
+              selector: augmented_assignment
+          - pattern:
+              context: $CACHE[$KEY] -= $VAL
+              selector: augmented_assignment
+          - pattern:
+              context: $COUNTER += $VAL
+              selector: augmented_assignment
+          - pattern:
+              context: $COUNTER -= $VAL
+              selector: augmented_assignment
+          - pattern: $CACHE.append($VAL)
+          - pattern: $CACHE.extend($VAL)
+          - pattern: $CACHE.pop($$$ARGS)
+          - pattern: $CACHE.add($VAL)
+          - pattern: $CACHE.discard($VAL)
+          - pattern: $CACHE.update($$$ARGS)
+      - inside:
+          all:
+            - pattern:
+                context: |
+                  async def $FUNC($$$PARAMS):
+                      $$$BODY
+                selector: function_definition
+            - has:
+                any:
+                  - kind: await
+                  - kind: yield
+                stopBy: end
+          stopBy:
+            any:
+              - kind: function_definition
+              - kind: lambda
+      - not:
+          inside:
+            all:
+              - pattern:
+                  context: |
+                    async with $LOCK:
+                        $$$PROTECTED
+                  selector: with_statement
+              - has:
+                  kind: with_clause
+                  has:
+                    kind: with_item
+                    has:
+                      field: value
+                      kind: identifier
+                      stopBy: neighbor
+                    stopBy: neighbor
+                  stopBy: neighbor
+              - inside:
+                  kind: module
+                  has:
+                    pattern:
+                      context: $LOCK = asyncio.Lock()
+                      selector: expression_statement
+                    stopBy: neighbor
+                  stopBy: end
+            stopBy:
+              any:
+                - kind: function_definition
+                - kind: lambda
+
+founderImpact: "Concurrent requests can overwrite customer balances or order counts, causing incorrect charges and lost revenue."
+
+causalWhy: >-
+  An asyncio event loop runs one task at a time, but a task can suspend at an
+  await that actually yields. If a shared read/check/write operation spans that
+  suspension, another task can observe or change the same state, so a later write
+  can use stale data or violate a business invariant. A single ordinary built-in
+  mutation with no intervening suspension is not automatically an AsyncIO race,
+  and a local container is not shared merely because it is used in async def.
+  One reusable asyncio.Lock can serialize cooperating tasks on the same event
+  loop only when every relevant operation uses it and the entire critical
+  operation is protected. Constructing a new lock inside each call does not
+  synchronize callers. The matcher excludes a narrow canonical named lock whose
+  asyncio.Lock construction is directly at module scope; it intentionally does
+  not exclude fresh inline locks or arbitrary async context managers. This is
+  syntax, not alias, shadowing, shared-state, or critical-window proof: publish
+  only after confirming those properties and a concrete integrity failure.
+
+prescribedFix:
+  before: |
+    import asyncio
+
+    cache = {}
+
+    async def increment(key):
+        previous = cache.get(key, 0)
+        await asyncio.sleep(0)
+        cache[key] = previous + 1
+        return cache[key]
+  after: |
+    import asyncio
+
+    cache = {}
+    cache_lock = asyncio.Lock()
+
+    async def increment(key):
+        async with cache_lock:
+            previous = cache.get(key, 0)
+            await asyncio.sleep(0)
+            cache[key] = previous + 1
+            return cache[key]
+
+guardrails:
+  prohibitedModifications:
+    - "Do not report task-local mutations or ordinary mutations outside a proven interleavable critical operation as CRITICAL races."
+    - "Do not create the lock inside the handler, inline in async with, or separately for each caller."
+    - "Do not assume any async with statement is a lock, or that any lock protects this resource; verify the binding, lifetime, all participating accesses, and absence of shadowing."
+    - "Do not protect only the final assignment while leaving the stale read/check outside the same critical section."
+    - "Do not claim an asyncio.Lock coordinates OS threads, multiple event loops, worker processes, distributed workers, or database transactions."
+    - "Do not remove required asynchronous work, swallow cancellation, introduce lock-order cycles, or replace existing transactional/idempotency guarantees."
+    - "Do not change parameter names, return behavior, cache semantics, or unrelated application code; the sleep is an illustrative reproducible suspension, not a production requirement."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: |
+  1. Compile matcher.rule with language python using the existing ast-grep 0.51.0 runner; do not treat YAML parsing as compiler verification.
+  2. Test assignment, append, pop, set mutation, and counter candidates in async functions with actual suspensions, including annotated/decorated functions and nested scopes.
+  3. Test the canonical shared module-level lock exclusion. A fresh inline asyncio.Lock, a per-call lock, and an unrelated async context must not be accepted as proof of synchronization; check shadowing and manual acquire/finally-release through semantic verification.
+  4. Confirm local-only state and operations with no relevant suspension do not produce final diagnostics. A distant await elsewhere in the function is not enough.
+  5. Run python -m pytest with concurrently scheduled calls to the real critical path; force a yield between the original read and write and assert that every successful update is retained after the fix.
+  6. Do not put a two-task rendezvous inside the fixed lock: waiting for another task that cannot acquire the lock would deadlock the test. Use controlled scheduling or the example's sleep(0) instead.
+  7. Exercise cancellation and exceptions, assert later callers can acquire the lock, and test the actual deployment's thread/process boundaries separately. Report untested boundaries.

@@ -1,0 +1,71 @@
+# ZeroNit Master Error Book — Volume 2: Python Backend
+# Rule: py-trap-002
+id: "py-trap-002"
+language: "python"
+category: "FATAL_CRASH"
+severity: "HIGH"
+
+markerTokens:
+  - "="
+
+matcher:
+  rule:
+    all:
+      - any:
+          - kind: default_parameter
+          - kind: typed_default_parameter
+      - has:
+          field: value
+          any:
+            - pattern: "[]"
+            - pattern: "{}"
+            - pattern: "set()"
+            - pattern: "list()"
+            - pattern: "dict()"
+          stopBy: neighbor
+
+founderImpact: "One customer's request can expose another customer's data or leave growing amounts of data that eventually take the service offline."
+
+causalWhy: >-
+  Python evaluates a default expression once each time the function definition
+  executes, often during module import but also when nested functions are
+  created. Calls omitting that argument reuse the same stored default object for
+  that function object. If it is mutated or escapes to code that mutates it,
+  later callers can observe earlier data and the retained object can grow.
+  Independently defined function objects do not share a default merely because
+  their source text is identical. An intentionally shared cache or a default
+  never mutated does not inherently leak tenant data or cause a fatal crash.
+  Confirm mutation/escape, caller isolation requirements, and real impact before
+  publishing. Constructor-shaped defaults also require resolving set/list/dict
+  to their built-ins rather than assuming unshadowed names from spelling alone.
+
+prescribedFix:
+  before: |
+    def add_item(item: str, items: list[str] = []) -> list[str]:
+        items.append(item)
+        return items
+  after: |
+    def add_item(item: str, items: list[str] | None = None) -> list[str]:
+        if items is None:
+            items = []
+        items.append(item)
+        return items
+
+guardrails:
+  prohibitedModifications:
+    - "Do not replace if items is None with if not items or items = items or []; explicitly supplied empty containers must retain their identity and behavior."
+    - "Do not use a new module-level mutable object as the replacement default; create a fresh container inside each omitted-argument call."
+    - "Do not use None as a sentinel if the existing API assigns it a distinct meaning; preserve that contract with the project's explicit missing-value sentinel instead."
+    - "Do not rewrite deliberately shared bounded caches or read-only defaults without evidence of an isolation or availability defect."
+    - "Do not assume framework-generated request/model objects use raw Python function-default sharing; verify FastAPI/Django/dependency/model construction semantics first."
+    - "Do not change parameter names, positional/keyword calling shape, caller-owned container mutation, or return behavior beyond the intended fresh-default correction."
+    - "Do not introduce unsupported annotation syntax; the example uses Python 3.10+ union syntax, and older targets need the project's supported Optional form."
+  scope: "SURGICAL_BLOCK_REPLACE"
+
+verificationDirective: |
+  1. Compile matcher.rule with language python using the existing ast-grep 0.51.0 runner.
+  2. Test all five requested values, [], {}, set(), list(), and dict(), in both default_parameter and typed_default_parameter, including async functions and keyword-only parameters.
+  3. Confirm None, tuple/immutable defaults, local list/dict assignments, and constructor calls outside defaults do not match; resolve shadowed constructor names and intentional caches before publishing.
+  4. Run python -m pytest with sequential omitted-argument calls using distinct tenant/request values; assert no previous call's data appears and fresh defaults are distinct objects.
+  5. Pass the same explicit container to multiple calls and assert its identity and existing caller-owned mutation behavior are preserved, including an explicitly supplied empty container.
+  6. Test the chosen None/missing sentinel policy and the actual web-framework invocation path. Retain the HIGH catalog classification only for a demonstrated isolation or availability defect, not the syntax alone.

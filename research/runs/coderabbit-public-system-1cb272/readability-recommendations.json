@@ -1,0 +1,12 @@
+[
+  {
+    "category": "make-list",
+    "current": "The 2023 engineering article diagrams the early Action and explains why it used a lighter model for summarization and triage and a stronger one for review.",
+    "recommendation": "Give the early design article its own bullet."
+  },
+  {
+    "category": "break-paragraph",
+    "current": "As a product test, measure",
+    "recommendation": "Separate adoption measurement from implementation implications."
+  }
+]
