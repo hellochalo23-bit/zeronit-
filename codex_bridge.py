@@ -183,6 +183,7 @@ def model_prompt(instructions, payload):
             if isinstance(container,dict):
                 container.pop('episodic_memory', None)
                 container.pop('repo_review_instructions', None)
+                container.pop('symbol_graph', None)
         content=json.dumps(scrub(compact),ensure_ascii=False)
         if len(content.encode('utf-8'))>DEEP_LIMIT:
             for container in (compact, compact.get('context')):
@@ -576,66 +577,27 @@ def _is_safe_disk_file(entry_path, contain_root):
         return False
 
 def _append_disk_imported_context(context, contain_root, seed_entries):
-    root_resolved=contain_root.resolve()
-    seen_paths={str((contain_root/e['file']).resolve()).casefold() for e in context['files']}
-    seen_names={e['file'].casefold() for e in context['files']}
-    imported=0
-    for seed in seed_entries:
-        if imported>=IMPORT_CONTEXT_MAX_FILES:break
-        for group in _parse_relative_imports(seed['file'],seed['text']):
-            if imported>=IMPORT_CONTEXT_MAX_FILES:break
-            for cand in group:
-                try:_safe_git_path(cand)
-                except BridgeError:continue
-                if cand.casefold() in seen_names:break
-                cand_path=contain_root/cand
-                if not _is_safe_disk_file(cand_path,root_resolved):continue
-                resolved_key=str(cand_path.resolve()).casefold()
-                if resolved_key in seen_paths:break
-                try:
-                    with cand_path.open('rb') as stream:
-                        raw=stream.read(IMPORT_CONTEXT_MAX_FILE_BYTES+1)
-                except OSError:
-                    continue
-                if len(raw)>IMPORT_CONTEXT_MAX_FILE_BYTES or b'\0' in raw:
-                    break
-                try:text=raw.decode('utf-8-sig')
-                except UnicodeDecodeError:break
-                entry={'file':cand,'text':text,'context_role':'imported_context'}
-                context['files'].append(entry)
-                if len(json.dumps(context,ensure_ascii=False).encode('utf-8'))>DEEP_LIMIT:
-                    context['files'].pop()
-                    return
-                seen_paths.add(resolved_key);seen_names.add(cand.casefold());imported+=1
-                break
+    from src.cli.symbol_graph import expand_disk_context
+    expand_disk_context(
+        context,
+        contain_root,
+        seed_entries,
+        max_files=IMPORT_CONTEXT_MAX_FILES,
+        max_file_bytes=IMPORT_CONTEXT_MAX_FILE_BYTES,
+        deep_limit=DEEP_LIMIT,
+    )
 
 def _append_git_imported_context(context, git_fn, head_ref, seen):
-    imported=0
-    seed_files=[f for f in context['files'] if f.get('state')=='head']
-    for seed in seed_files:
-        if imported>=IMPORT_CONTEXT_MAX_FILES:break
-        for group in _parse_relative_imports(seed['file'],seed['text']):
-            if imported>=IMPORT_CONTEXT_MAX_FILES:break
-            for cand in group:
-                try:_safe_git_path(cand)
-                except BridgeError:continue
-                if cand.casefold() in seen:break
-                try:
-                    tree=git_fn('ls-tree',head_ref,'--',cand)
-                    if not tree.startswith('100'):continue
-                    size=int(git_fn('cat-file','-s',head_ref+':'+cand))
-                    if size>IMPORT_CONTEXT_MAX_FILE_BYTES:break
-                    text=git_fn('show',head_ref+':'+cand)
-                except (BridgeError,ValueError,UnicodeDecodeError):
-                    continue
-                if '\0' in text:break
-                entry={'file':cand,'text':text,'state':'head','context_role':'imported_context'}
-                context['files'].append(entry)
-                if len(json.dumps(context,ensure_ascii=False).encode('utf-8'))>DEEP_LIMIT:
-                    context['files'].pop()
-                    return
-                seen.add(cand.casefold());imported+=1
-                break
+    from src.cli.symbol_graph import expand_git_context
+    expand_git_context(
+        context,
+        git_fn,
+        head_ref,
+        seen,
+        max_files=IMPORT_CONTEXT_MAX_FILES,
+        max_file_bytes=IMPORT_CONTEXT_MAX_FILE_BYTES,
+        deep_limit=DEEP_LIMIT,
+    )
 
 def deep_context(path, diff):
     if diff:
