@@ -28,13 +28,24 @@ jobs:
           pip install pyyaml
           npm install -g @ast-grep/cli@0.51.0
 
+      - name: Resolve ZeroNit Engine
+        run: |
+          if [ -f "zeronit.py" ]; then
+            echo "ZERONIT_ENGINE=." >> "$GITHUB_ENV"
+          else
+            ENGINE_DIR="${{ runner.temp }}/zeronit-engine"
+            rm -rf "$ENGINE_DIR"
+            git clone --depth 1 https://github.com/hellochalo23-bit/zeronit-.git "$ENGINE_DIR"
+            echo "ZERONIT_ENGINE=$ENGINE_DIR" >> "$GITHUB_ENV"
+          fi
+
       - name: Run ZeroNit Report (AST + Diff Secrets + SARIF + JSON)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python zeronit.py report . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --format sarif --out zeronit.sarif.json
-          python zeronit.py report . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --format json --out zeronit-report.json
+          python "$ZERONIT_ENGINE/zeronit.py" report . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --format sarif --out "${{ runner.temp }}/zeronit.sarif.json"
+          python "$ZERONIT_ENGINE/zeronit.py" report . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --format json --out "${{ runner.temp }}/zeronit-report.json"
 
       - name: Post Sticky PR Summary & Inline Suggestions
         if: always() && github.event.pull_request.number
@@ -44,11 +55,11 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python zeronit.py pr-post zeronit-report.json --head-sha "$HEAD_SHA"
+          python "$ZERONIT_ENGINE/zeronit.py" pr-post "${{ runner.temp }}/zeronit-report.json" --head-sha "$HEAD_SHA"
 
       - name: Upload SARIF to GitHub Code Scanning
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: zeronit.sarif.json
+          sarif_file: ${{ runner.temp }}/zeronit.sarif.json
           category: zeronit
