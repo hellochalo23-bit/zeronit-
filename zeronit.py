@@ -94,6 +94,90 @@ def cmd_scan(args: argparse.Namespace) -> int:
     if getattr(args, "fix", False):
         result = scanner.apply_leak1_fixes(result)
 
+    pure_ast = getattr(args, "pure_ast", False)
+    grounding_by_idx: dict[int, dict[str, str]] = {}
+    flow_by_idx: dict[int, dict] = {}
+    multi_hop_leads: list[dict] = []
+    if pure_ast:
+        from src.cli.semantic_grounding import STATUS_NON_SINK, resolve_match_grounding
+        from src.cli.symbol_graph import AliasResolver, DiskBackend
+        from src.cli.taint_flow import FLOW_GUARDED_SAFE, analyze_match_flow, scan_multi_hop_taint
+        target_p = Path(path or ".").resolve()
+        g_root = target_p if target_p.is_dir() else target_p.parent
+        for ancestor in (g_root, *g_root.parents):
+            if (ancestor / ".git").exists():
+                g_root = ancestor
+                break
+        backend = DiskBackend(g_root)
+        resolver = AliasResolver(backend)
+        kept_matches = []
+        existing_coords: set[tuple[str, int]] = set()
+        for m in result.matches:
+            try:
+                rel = Path(m.file).resolve().relative_to(g_root).as_posix()
+            except ValueError:
+                rel = ""
+            start_line = (m.match_data.get("range") or {}).get("start", {}).get("line")
+            line_no = start_line + 1 if isinstance(start_line, int) and start_line >= 0 else 1
+            if rel:
+                existing_coords.add((rel.casefold(), line_no))
+            m_text = str(m.match_data.get("text") or m.match_data.get("lines") or "")
+            gr = resolve_match_grounding(rel, line_no, m.rule_id, m_text, backend, resolver=resolver)
+            if gr.grounding_status == STATUS_NON_SINK:
+                continue
+            fr = analyze_match_flow(rel, line_no, m.rule_id, m_text, backend, resolver=resolver)
+            if fr.flow_status == FLOW_GUARDED_SAFE:
+                continue
+            idx_kept = len(kept_matches)
+            grounding_by_idx[idx_kept] = gr.to_dict()
+            flow_by_idx[idx_kept] = fr.to_dict()
+            kept_matches.append(m)
+        result.matches = kept_matches
+        cand_files: list[str] = []
+        flow_exts = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
+        if is_diff:
+            if diff_discovery is not None and not diff_discovery.error_message:
+                for p in diff_discovery.paths:
+                    if p.suffix.lower() not in flow_exts:
+                        continue
+                    try:
+                        cand_files.append(p.resolve().relative_to(g_root).as_posix())
+                    except ValueError:
+                        continue
+                    if len(cand_files) >= 40:
+                        break
+        elif target_p.is_file():
+            try:
+                cand_files.append(target_p.relative_to(g_root).as_posix())
+            except ValueError:
+                pass
+        elif target_p.is_dir():
+            skip_dirs = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next"}
+            for root_dir, dirnames, filenames in os.walk(target_p):
+                dirnames[:] = [d for d in sorted(dirnames) if d not in skip_dirs]
+                for fname in sorted(filenames):
+                    if Path(fname).suffix.lower() in flow_exts:
+                        try:
+                            cand_files.append((Path(root_dir) / fname).resolve().relative_to(g_root).as_posix())
+                        except ValueError:
+                            continue
+                        if len(cand_files) >= 40:
+                            break
+                if len(cand_files) >= 40:
+                    break
+        if cand_files:
+            multi_hop_leads = scan_multi_hop_taint(cand_files, backend, existing_coords=existing_coords, resolver=resolver)
+
+    def _format_flow_lead_packet(lead: dict) -> str:
+        trace = " -> ".join(lead.get("flow_trace") or [])
+        return (
+            f"### [{lead.get('severity', 'CRITICAL')}] {lead.get('ruleId', 'flow-lead')}\n"
+            f"- **File**: `{lead.get('file', '')}:{lead.get('line', 1)}`\n"
+            f"- **Receiver**: `{lead.get('receiver_origin', '')}` ({lead.get('grounding_status', 'VERIFIED_SINK')})\n"
+            f"- **Summary**: {lead.get('rule_summary', '')}\n"
+            f"- **Flow Trace**: {trace}"
+        )
+
     episodic = ''
     if getattr(args, 'episodic', False) or getattr(args, 'episodic_vault', None):
         try:
@@ -102,10 +186,14 @@ def cmd_scan(args: argparse.Namespace) -> int:
         except (OSError, ValueError, UnicodeError, ImportError) as error:
             result.error_message = f'Episodic annotation unavailable: {error}'
 
+    total_defects = len(result.matches) + len(multi_hop_leads)
+    effective_clean = result.clean and len(multi_hop_leads) == 0
+    effective_exit = result.exit_code if (result.has_error or result.matches) else (1 if multi_hop_leads else 0)
+
     # Operational error handling (exit code 2)
     if result.has_error:
         print(f"\n{Colors.RED}[ZeroNit OPERATIONAL ERROR] {result.error_message}{Colors.RESET}", file=sys.stderr)
-        if not is_json and not result.skipped_files and not result.matches:
+        if not is_json and not result.skipped_files and not result.matches and not multi_hop_leads:
             return result.exit_code
 
     # JSON output mode
@@ -113,8 +201,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
         if episodic:
             print(episodic, file=sys.stderr)
         output_data = {
-            "clean": result.clean,
-            "defectCount": len(result.matches),
+            "clean": effective_clean,
+            "defectCount": total_defects,
             "elapsedMs": round(result.elapsed_ms, 2),
             "skippedFiles": result.skipped_files,
             "errorMessage": result.error_message,
@@ -127,11 +215,18 @@ def cmd_scan(args: argparse.Namespace) -> int:
                     "severity": m.severity,
                     "file": m.file,
                     "match": m.match_data,
-                    "packet": m.diagnostic_packet
+                    "packet": m.diagnostic_packet,
+                    **({"semanticGrounding": grounding_by_idx[idx]} if idx in grounding_by_idx else {}),
+                    **({"taintFlow": flow_by_idx[idx]} if idx in flow_by_idx else {}),
                 }
-                for m in result.matches
+                for idx, m in enumerate(result.matches)
             ]
         }
+        if multi_hop_leads:
+            output_data["multiHopFlowLeads"] = [
+                {k: v for k, v in lead.items() if k != "match"}
+                for lead in multi_hop_leads
+            ]
         if getattr(args, "fix", False):
             output_data["fixedFiles"] = result.fixed_files
         # Finish bounded serialization before emitting any bytes: an allocation
@@ -140,20 +235,24 @@ def cmd_scan(args: argparse.Namespace) -> int:
             json.dump(output_data, output, indent=2)
             output.write('\n');output.seek(0)
             while chunk:=output.read(65536):sys.stdout.write(chunk)
-        return result.exit_code
+        return effective_exit
 
     if result.rule_suppressed_findings and not quiet:
         print(f"[ZeroNit] Repository policy suppressed {result.rule_suppressed_findings} findings.", file=sys.stderr)
 
     # Promptbox output mode (only the turnkey Markdown packets)
     if is_promptbox:
-        if result.clean:
+        if effective_clean:
             if not quiet:
                 print(f"{Colors.GREEN}No defects found. Promptbox is clean.{Colors.RESET}")
             return 0
-        packets = ([episodic] if episodic else []) + [m.diagnostic_packet for m in result.matches]
+        packets = (
+            ([episodic] if episodic else [])
+            + [m.diagnostic_packet for m in result.matches]
+            + [_format_flow_lead_packet(lead) for lead in multi_hop_leads]
+        )
         print("\n\n---\n\n".join(packets))
-        return result.exit_code
+        return effective_exit
 
     # Standard Human Terminal Output
     print_banner(quiet)
@@ -168,27 +267,35 @@ def cmd_scan(args: argparse.Namespace) -> int:
         for skip in result.skipped_files[:5]:
             print(f"{Colors.YELLOW}⚠️  [ZeroNit NOTICE] {skip}{Colors.RESET}")
     
-    if result.clean:
+    if effective_clean:
         target_str = ", ".join(result.targets) if result.targets else "target"
         print(f"{Colors.GREEN}🟢 [ZeroNit] Scan clean: 0 outages detected ({round(result.elapsed_ms, 1)}ms). Codebase is pristine.{Colors.RESET}\n")
         return 0
 
-    if not result.matches:
-        return result.exit_code
+    if not result.matches and not multi_hop_leads:
+        return effective_exit
 
     # Found defects!
     for match in result.matches:
         print(match.terminal_alert)
         print()
+    for lead in multi_hop_leads:
+        trace = " -> ".join(lead.get("flow_trace") or [])
+        print(
+            f"{Colors.RED}{Colors.BOLD}[{lead.get('severity', 'CRITICAL')}] {lead.get('ruleId', 'flow-lead')}{Colors.RESET} "
+            f"{lead.get('file', '')}:{lead.get('line', 1)}\n"
+            f"  Receiver: {lead.get('receiver_origin', '')} | {lead.get('rule_summary', '')}\n"
+            f"  Trace: {trace}\n"
+        )
 
     warnings = sum(match.severity == "WARNING" for match in result.matches)
-    defects = len(result.matches) - warnings
+    defects = (len(result.matches) - warnings) + len(multi_hop_leads)
     if defects:
         print(f"{Colors.RED}{Colors.BOLD}⚠️  [ZeroNit] {defects} Outage-Level Defect(s) Detected ({round(result.elapsed_ms, 1)}ms)!{Colors.RESET}")
     if warnings:
         print(f"{Colors.YELLOW}[ZeroNit] {warnings} Defensive Policy Warning(s) ({round(result.elapsed_ms, 1)}ms).{Colors.RESET}")
     print(f"{Colors.DIM}💡 Tip: Run with {Colors.CYAN}--promptbox{Colors.DIM} (or {Colors.CYAN}-p{Colors.DIM}) to generate the turnkey repair prompt for Claude Code / Codex.{Colors.RESET}\n")
-    return result.exit_code
+    return effective_exit
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -334,6 +441,8 @@ def generate_report(
     base_ref: str | None = None,
     head_ref: str | None = None,
     out_format: str = "markdown",
+    drop_non_sinks: bool = False,
+    include_flow_leads: bool = False,
 ) -> str:
     """Build deterministic zero-token AST + diff secret + .coderabbit.yaml report string."""
     from src.cli.pr_features import (
@@ -424,6 +533,93 @@ def generate_report(
                 dctx.get("untracked_file_previews", []),
             )
 
+    if scan_payload.get("matches") or include_flow_leads:
+        from src.cli.semantic_grounding import ground_report_matches
+        from src.cli.symbol_graph import AliasResolver, DiskBackend, GitBackend
+        from src.cli.taint_flow import FLOW_GUARDED_SAFE, analyze_match_flow, scan_multi_hop_taint
+        if base_ref and ctx.get("head_commit"):
+            import subprocess as _sp
+            def _git_rep(*gargs: str) -> str:
+                r = _sp.run(["git", *gargs], cwd=cfg_root, capture_output=True, timeout=30)
+                if r.returncode:
+                    raise RuntimeError("git failed")
+                return r.stdout.decode("utf-8")
+            g_backend = GitBackend(_git_rep, ctx["head_commit"])
+        else:
+            g_backend = DiskBackend(cfg_root)
+        g_resolver = AliasResolver(g_backend)
+        grounded = ground_report_matches(scan_payload.get("matches", []), g_backend, drop_non_sinks=drop_non_sinks)
+        enriched = []
+        existing_coords: set[tuple[str, int]] = set()
+        for m in grounded:
+            rel = str(m.get("file") or "")
+            native = m.get("match") or {}
+            start_line = (native.get("range") or {}).get("start", {}).get("line")
+            line_no = start_line + 1 if isinstance(start_line, int) and start_line >= 0 else 1
+            if rel:
+                existing_coords.add((rel.casefold(), line_no))
+            m_text = str(native.get("text") or native.get("lines") or "")
+            fr = analyze_match_flow(rel, line_no, str(m.get("ruleId") or ""), m_text, g_backend, resolver=g_resolver)
+            item = dict(m)
+            item["taint_flow"] = fr.to_dict()
+            if drop_non_sinks and fr.flow_status == FLOW_GUARDED_SAFE:
+                continue
+            enriched.append(item)
+        if include_flow_leads:
+            flow_cand_files: list[str] = []
+            if base_ref:
+                flow_cand_files = [f["file"] for f in head_files if f["file"] in allowed_rels]
+            elif target_path.is_file():
+                try:
+                    flow_cand_files = [target_path.relative_to(cfg_root).as_posix()]
+                except ValueError:
+                    flow_cand_files = []
+            elif target_path.is_dir():
+                skip_dirs = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next"}
+                for root_dir, dirnames, filenames in os.walk(target_path):
+                    dirnames[:] = [d for d in sorted(dirnames) if d not in skip_dirs]
+                    for fname in sorted(filenames):
+                        if Path(fname).suffix.lower() in {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}:
+                            try:
+                                flow_cand_files.append((Path(root_dir) / fname).resolve().relative_to(cfg_root).as_posix())
+                            except ValueError:
+                                continue
+                            if len(flow_cand_files) >= 40:
+                                break
+                    if len(flow_cand_files) >= 40:
+                        break
+            if flow_cand_files:
+                mh_leads = scan_multi_hop_taint(
+                    flow_cand_files,
+                    g_backend,
+                    existing_coords=existing_coords,
+                    resolver=g_resolver,
+                )
+                for mh in mh_leads:
+                    enriched.append({
+                        "ruleId": mh["ruleId"],
+                        "severity": mh["severity"],
+                        "file": mh["file"],
+                        "match": mh["match"],
+                        "packet": mh["rule_summary"],
+                        "semantic_grounding": {
+                            "grounding_status": mh["grounding_status"],
+                            "receiver_origin": mh["receiver_origin"],
+                            "receiver_name": mh["receiver_origin"],
+                        },
+                        "taint_flow": {
+                            "flow_status": mh["flow_status"],
+                            "flow_reason": mh["rule_summary"][:120],
+                            "flow_trace": mh["flow_trace"],
+                        },
+                    })
+        scan_payload["matches"] = enriched
+        scan_payload["defectCount"] = len(enriched)
+        if drop_non_sinks and len(enriched) == 0:
+            scan_payload["clean"] = True
+        elif include_flow_leads and len(enriched) > 0:
+            scan_payload["clean"] = False
+
     bundle = {
         "scan": scan_payload,
         "secret_findings": secret_findings,
@@ -450,7 +646,14 @@ def cmd_report(args: argparse.Namespace) -> int:
 
     try:
         rendered = generate_report(
-            target, scope=scope, diff=diff, base_ref=base_ref, head_ref=head_ref, out_format=out_format,
+            target,
+            scope=scope,
+            diff=diff,
+            base_ref=base_ref,
+            head_ref=head_ref,
+            out_format=out_format,
+            drop_non_sinks=getattr(args, "drop_non_sinks", False),
+            include_flow_leads=getattr(args, "include_flow_leads", False),
         )
     except (cb.BridgeError, OSError, ValueError, RuntimeError) as err:
         print(f"[ZeroNit OPERATIONAL ERROR] Report failed: {err}", file=sys.stderr)
@@ -567,6 +770,8 @@ def main(*, enforce_budget=False) -> int:
                                   help='Use this JSONL vault and enable episodic guidance')
         scope_parser.add_argument("--scope", choices=("backend", "all"), default="backend",
                                   help="Backend scope excludes tests and UI unless explicitly targeted")
+        scope_parser.add_argument("--pure-ast", action="store_true",
+                                  help="Run deterministic semantic receiver grounding and suppress provable non-sink receivers")
 
     for profile_parser in (scan_p, diff_p, rules_p):
         profile_parser.add_argument("--include-prototypes", action="store_true",
@@ -613,6 +818,8 @@ def main(*, enforce_budget=False) -> int:
     report_p.add_argument("--head-ref", help="Immutable head commit (default HEAD with --base-ref)")
     report_p.add_argument("--scope", choices=("backend", "all"), default="backend", help="Analysis scope")
     report_p.add_argument("--format", choices=("markdown", "sarif", "json"), default="markdown", help="Report format")
+    report_p.add_argument("--drop-non-sinks", action="store_true", help="Drop AST matches proven to have non-sink receivers or pre-sink guards")
+    report_p.add_argument("--include-flow-leads", action="store_true", help="Include deterministic multi-hop taint flow leads in report output")
     report_p.add_argument("--out", help="Write report output to file instead of stdout")
 
     # pr-post command

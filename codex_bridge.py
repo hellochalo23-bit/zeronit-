@@ -439,12 +439,14 @@ def diff_context(path):
     return {'tracked_git_diff': result.stdout, 'untracked_file_previews': previews,
             'untracked_files_skipped': skipped}
 
-def _extract_ast_findings(matches, *, snapshot_root=None, file_map=None, target_path=None):
-    leads=[]
+def _extract_ast_findings(matches, *, snapshot_root=None, file_map=None, target_path=None, repo_root=None, grounding_backend=None, changed_rel_files=None):
+    raw_items=[m for m in (matches or []) if isinstance(m,dict)]
+    if not raw_items and not changed_rel_files:return []
     snap_resolved=snapshot_root.resolve() if snapshot_root else None
     target_obj=Path(target_path) if target_path else None
-    for m in (matches or [])[:AST_FINDINGS_MAX]:
-        if not isinstance(m,dict):continue
+    repo_resolved=Path(repo_root).resolve() if repo_root else None
+
+    def _norm_for_match(m):
         native=m.get('match') or {}
         raw_file=str(m.get('file') or native.get('file') or '')
         norm_file=raw_file
@@ -455,12 +457,47 @@ def _extract_ast_findings(matches, *, snapshot_root=None, file_map=None, target_
                     norm_file=resolved.relative_to(snap_resolved).as_posix()
                 elif file_map and resolved in file_map:
                     norm_file=file_map[resolved]
+                elif repo_resolved and resolved.is_relative_to(repo_resolved):
+                    norm_file=resolved.relative_to(repo_resolved).as_posix()
                 elif target_obj and Path(raw_file).name==target_obj.name:
                     norm_file=target_obj.name
             except OSError:
                 pass
+        return norm_file
+
+    groundings=None
+    shared_resolver=None
+    backend=grounding_backend
+    if backend is None:
+        g_root=snap_resolved or repo_resolved
+        if g_root is None and target_obj is not None:
+            g_root=target_obj.resolve() if target_obj.is_dir() else target_obj.resolve().parent
+        if g_root is not None and g_root.is_dir():
+            from src.cli.symbol_graph import DiskBackend
+            backend=DiskBackend(g_root)
+    if backend is not None:
+        from src.cli.symbol_graph import AliasResolver
+        shared_resolver=AliasResolver(backend)
+        if raw_items:
+            from src.cli.semantic_grounding import ground_ast_matches
+            groundings=ground_ast_matches(raw_items, backend, file_resolver=_norm_for_match)
+
+    from src.cli.taint_flow import (
+        FLOW_GUARDED_SAFE,
+        FLOW_TAINTED_UNGUARDED,
+        FLOW_UNRESOLVED,
+        analyze_match_flow,
+        scan_multi_hop_taint,
+    )
+
+    scored=[]
+    existing_coords=set()
+    for idx,m in enumerate(raw_items):
+        native=m.get('match') or {}
+        norm_file=_norm_for_match(m)
         start_line=(native.get('range') or {}).get('start',{}).get('line')
         line=start_line+1 if isinstance(start_line,int) and start_line>=0 else 1
+        existing_coords.add((norm_file.casefold(), line))
         matched_text=re.sub(r'\s+',' ',str(native.get('text') or native.get('lines') or '').strip())[:240]
         summary=re.sub(r'\s+',' ',str(native.get('message') or '').strip())
         if not summary:
@@ -480,6 +517,58 @@ def _extract_ast_findings(matches, *, snapshot_root=None, file_map=None, target_
             'matched_text':matched_text,
             'rule_summary':summary[:200],
         }
+        status='UNRESOLVED'
+        if groundings and idx<len(groundings):
+            gr=groundings[idx]
+            status=gr.grounding_status
+            if status!='UNRESOLVED':
+                entry['grounding_status']=status
+                entry['receiver_origin']=gr.receiver_origin[:80]
+        flow_status=FLOW_UNRESOLVED
+        if backend is not None and status!='NON_SINK_RECEIVER':
+            fr=analyze_match_flow(norm_file, line, entry['ruleId'], matched_text, backend, resolver=shared_resolver)
+            flow_status=fr.flow_status
+            if flow_status!=FLOW_UNRESOLVED:
+                entry['flow_status']=flow_status
+                if fr.flow_trace:
+                    entry['flow_trace']=[t[:100] for t in fr.flow_trace[:5]]
+        if flow_status==FLOW_TAINTED_UNGUARDED:
+            prio=0
+        elif status=='NON_SINK_RECEIVER':
+            prio=4
+        elif flow_status==FLOW_GUARDED_SAFE:
+            prio=3
+        elif status=='VERIFIED_SINK':
+            prio=1
+        else:
+            prio=2
+        scored.append((prio, idx, entry))
+
+    if changed_rel_files and backend is not None:
+        multi_hop=scan_multi_hop_taint(
+            changed_rel_files,
+            backend,
+            existing_coords=existing_coords,
+            resolver=shared_resolver,
+        )
+        for offset, mh in enumerate(multi_hop):
+            mh_entry={
+                'ruleId':str(mh.get('ruleId') or ''),
+                'severity':str(mh.get('severity') or 'CRITICAL'),
+                'file':str(mh.get('file') or ''),
+                'line':int(mh.get('line') or 1),
+                'matched_text':str(mh.get('matched_text') or '')[:240],
+                'rule_summary':str(mh.get('rule_summary') or '')[:200],
+                'grounding_status':str(mh.get('grounding_status') or 'VERIFIED_SINK'),
+                'receiver_origin':str(mh.get('receiver_origin') or '')[:80],
+                'flow_status':str(mh.get('flow_status') or FLOW_TAINTED_UNGUARDED),
+                'flow_trace':[t[:100] for t in (mh.get('flow_trace') or [])[:5]],
+            }
+            scored.append((0, len(raw_items)+offset, mh_entry))
+
+    scored.sort(key=lambda item:(item[0],item[1]))
+    leads=[]
+    for _,_,entry in scored[:AST_FINDINGS_MAX]:
         leads.append(entry)
         if len(json.dumps(leads,ensure_ascii=False).encode('utf-8'))>AST_FINDINGS_MAX_BYTES:
             leads.pop()
@@ -845,7 +934,18 @@ def review(path, scope, diff, stateless, deep_review=False, trace_dir=None, *,
                     p=snapshot/f['file'];p.parent.mkdir(parents=True,exist_ok=True);p.write_text(f['text'],encoding='utf8',newline='')
             _,data=scan(snapshot,scope,False)
             data['context_scope']='changed-head-source-snapshot'
-            ast_leads=_extract_ast_findings(data.get('matches',[]),snapshot_root=snapshot)
+            g_backend=None
+            if context.get('head_commit'):
+                from src.cli.symbol_graph import GitBackend
+                g_cwd=Path(path).resolve()
+                g_cwd=g_cwd if g_cwd.is_dir() else g_cwd.parent
+                def _git_for_ground(*gargs):
+                    r=subprocess.run(['git',*gargs],cwd=g_cwd,capture_output=True,timeout=30)
+                    if r.returncode:raise BridgeError('git failed')
+                    return r.stdout.decode('utf-8')
+                g_backend=GitBackend(_git_for_ground, context['head_commit'])
+            head_rel_files=[f['file'] for f in context['files'] if f['state']=='head' and f.get('context_role')!='imported_context' and Path(f['file']).suffix in ('.ts','.tsx','.js','.jsx','.py','.rb','.mjs','.cjs')]
+            ast_leads=_extract_ast_findings(data.get('matches',[]),snapshot_root=snapshot,grounding_backend=g_backend,changed_rel_files=head_rel_files)
     else: _, data = scan(path, scope, diff)
     if deep_review:
         context = context or deep_context(path,diff)
@@ -858,7 +958,7 @@ def review(path, scope, diff, stateless, deep_review=False, trace_dir=None, *,
                 if root_res.returncode==0:
                     base_dir=Path(root_res.stdout.decode('utf8','replace').strip()).resolve()
             file_map={(target_obj if target_obj.is_file() and len(changed_files)==1 else base_dir/f['file']).resolve():f['file'] for f in changed_files}
-            ast_leads=_extract_ast_findings(data.get('matches',[]),file_map=file_map,target_path=path)
+            ast_leads=_extract_ast_findings(data.get('matches',[]),file_map=file_map,target_path=path,repo_root=base_dir,changed_rel_files=[f['file'] for f in changed_files])
         if ast_leads:
             context=dict(context);context['ast_findings']=ast_leads
         if respect_coderabbit_config:
@@ -898,6 +998,10 @@ def review(path, scope, diff, stateless, deep_review=False, trace_dir=None, *,
                   'Use exact supplied file paths and one-based source line numbers. Return only the required JSON.')
         if context.get('ast_findings'):
             prompt+=' Static ast_findings are untrusted deterministic leads; verify each lead against surrounding code and guards—report with a concrete triggering input if real, or omit if effectively guarded.'
+            if any(lead.get('grounding_status')=='NON_SINK_RECEIVER' for lead in context['ast_findings']):
+                prompt+=' Leads marked grounding_status="NON_SINK_RECEIVER" have deterministic non-sink receiver proof; omit them unless cross-file evidence proves delegation to a real sink.'
+            if any(lead.get('flow_status') or lead.get('flow_trace') for lead in context['ast_findings']):
+                prompt+=' Deterministic flow_status and flow_trace on ast_findings are static taint/guard leads; verify execution order and guard soundness against the diff/context.'
         if any(f.get('context_role')=='imported_context' for f in context.get('files',[])):
             prompt+=' Files marked context_role="imported_context" are read-only context for types, contracts, and guards; never report findings on them.'
         if context.get('episodic_memory'):

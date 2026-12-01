@@ -997,9 +997,16 @@ def _strip_js_comments_keep_lines(text: str) -> str:
 def _extract_js_edges_fallback(text: str) -> list[ImportEdge]:
     """Extract JS/TS imports/exports with comments and non-module string literals excluded."""
     scrubbed = _strip_js_comments_keep_lines(text)
+
+    def _mask_non_module_str(m: re.Match[str]) -> str:
+        prefix = scrubbed[max(0, m.start() - 24):m.start()]
+        if re.search(r'(?:\bfrom\s+|\bimport\s+|\b(?:import|require)\s*\(\s*)$', prefix):
+            return m.group(0)
+        return re.sub(r'[^\r\n]', ' ', m.group(0))
+
     masked = re.sub(
-        r'''(?<!\bfrom\s)(?<!\bimport\s)(?<!\bimport\()(?<!\brequire\()(?:`(?:\\[\s\S]|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')''',
-        lambda m: re.sub(r'[^\r\n]', ' ', m.group(0)),
+        r"""`(?:\\[\s\S]|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""",
+        _mask_non_module_str,
         scrubbed,
     )
     stmt_patterns = (
