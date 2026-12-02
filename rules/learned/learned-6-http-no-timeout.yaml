@@ -1,0 +1,76 @@
+id: learned-http-no-timeout-python
+language: python
+category: RESOURCE_EXHAUSTION
+severity: HIGH
+markerTokens:
+- requests
+- urlopen
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: requests.get($$$ARGS)
+      - pattern: requests.post($$$ARGS)
+      - pattern: requests.put($$$ARGS)
+      - pattern: requests.delete($$$ARGS)
+      - pattern: requests.patch($$$ARGS)
+      - pattern: requests.head($$$ARGS)
+      - pattern: requests.request($$$ARGS)
+      - pattern: urllib.request.urlopen($$$ARGS)
+    - not:
+        has:
+          kind: argument_list
+          field: arguments
+          has:
+            kind: keyword_argument
+            all:
+            - has:
+                field: name
+                regex: ^timeout$
+            - not:
+                has:
+                  field: value
+                  kind: none
+            stopBy: neighbor
+          stopBy: neighbor
+    - not:
+        has:
+          kind: argument_list
+          field: arguments
+          has:
+            kind: dictionary_splat
+            stopBy: neighbor
+          stopBy: neighbor
+    - not:
+        all:
+        - any:
+          - pattern: urllib.request.urlopen($URL, $DATA, $TIMEOUT)
+          - pattern: urllib.request.urlopen($URL, $DATA, $TIMEOUT, $$$MORE)
+        - has:
+            kind: argument_list
+            field: arguments
+            has:
+              all:
+              - pattern: $TIMEOUT
+              - not:
+                  kind: keyword_argument
+              - not:
+                  kind: none
+              stopBy: neighbor
+            stopBy: neighbor
+founderImpact: A single stalled upstream API can permanently hang synchronous Python worker threads and exhaust the entire server worker pool.
+causalWhy: Python requests and urllib.request.urlopen default to timeout=None (infinite wait), holding open sockets and WSGI/ASGI worker threads indefinitely during network stalls.
+prescribedFix:
+  before: |
+    import requests
+    def check_health():
+        return requests.get("https://api.example.com/health")
+  after: |
+    import requests
+    def check_health():
+        return requests.get("https://api.example.com/health", timeout=10)
+guardrails:
+  prohibitedModifications:
+  - Do not swallow timeout exceptions silently; propagate or handle requests.Timeout explicitly.
+  scope: Matches synchronous requests.* and urllib.request.urlopen calls lacking a non-None direct timeout= keyword argument (or non-None positional 3rd-arg timeout on urlopen, or direct **kwargs forwarding).
+  verificationDirective: Supply an explicit timeout (scalar or (connect, read) tuple) and verify timeout handling under stalled responses.

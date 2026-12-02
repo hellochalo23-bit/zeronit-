@@ -83,7 +83,21 @@ SINK_EXPECTATIONS: dict[str, SinkExpectation] = {
             'prismaclient', 'knex', 'datasource', 'entitymanager',
             'queryrunner', 'sqlitedatabase', 'database',
         }),
-        preferred_methods=frozenset({'query', 'execute', 'prepare', 'raw', '$queryRawUnsafe', 'executemany'}),
+        preferred_methods=frozenset({'query', 'execute', 'prepare', 'raw', '$queryRawUnsafe', '$executeRawUnsafe', 'executemany'}),
+    ),
+    'learned-orm-unsafe-raw': SinkExpectation(
+        category='SQL_INJECTION',
+        expected_modules=frozenset({
+            'pg', 'pg-pool', 'pg-promise', 'mysql', 'mysql2', 'sqlite3',
+            'better-sqlite3', 'knex', 'prisma', '@prisma/client', 'typeorm',
+            'mssql', 'oracledb', '@vercel/postgres', 'd1', 'drizzle-orm',
+            'drizzle', 'sequelize', 'slonik', 'kysely', 'postgres', '@libsql/client',
+        }),
+        expected_types=frozenset({
+            'pool', 'poolclient', 'connection', 'prismaclient', 'knex',
+            'datasource', 'entitymanager', 'queryrunner', 'database',
+        }),
+        preferred_methods=frozenset({'$executeRawUnsafe', 'raw', '$queryRawUnsafe', 'query', 'execute'}),
     ),
     'leak-1-connection-pool': SinkExpectation(
         category='CONNECTION_POOL',
@@ -122,6 +136,19 @@ SINK_EXPECTATIONS: dict[str, SinkExpectation] = {
         }),
         expected_globals=frozenset({'open'}),
         preferred_methods=frozenset({'open', 'createReadStream', 'createWriteStream', 'openSync'}),
+    ),
+    'learned-path-traversal': SinkExpectation(
+        category='PATH_TRAVERSAL',
+        expected_modules=frozenset({
+            'fs', 'fs/promises', 'express', 'fastify',
+            'builtins', 'io', 'os', 'pathlib', 'flask', 'werkzeug', 'starlette', 'fastapi',
+        }),
+        expected_types=frozenset({'response'}),
+        expected_globals=frozenset({'open', 'send_file'}),
+        preferred_methods=frozenset({
+            'readFile', 'readFileSync', 'writeFile', 'writeFileSync', 'sendFile',
+            'open', 'send_file', 'read_text', 'read_bytes', 'write_text', 'write_bytes',
+        }),
     ),
 }
 
@@ -390,6 +417,8 @@ def _py_extract_target_call(
             continue
         if isinstance(node.func, ast.Attribute):
             recv = _py_dotted_name(node.func.value)
+            if recv is None and isinstance(node.func.value, ast.Call):
+                recv = _py_dotted_name(node.func.value.func)
             method = node.func.attr
         elif isinstance(node.func, ast.Name):
             recv = None

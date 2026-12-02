@@ -1,0 +1,164 @@
+id: learned-orm-unsafe-raw-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- $executeRawUnsafe
+- raw
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: $DB.$executeRawUnsafe($QUERY)
+      - pattern: $DB.$executeRawUnsafe($QUERY, $$$REST)
+      - pattern: sql.raw($QUERY)
+      - pattern: sql.raw($QUERY, $$$REST)
+    - has:
+        all:
+        - pattern: $QUERY
+        - not:
+            any:
+            - kind: arrow_function
+            - kind: function_expression
+            - kind: function_declaration
+        - any:
+          - all:
+            - pattern: $LEFT + $RIGHT
+            - has:
+                any:
+                - kind: identifier
+                - kind: member_expression
+                - kind: subscript_expression
+                - kind: call_expression
+                - kind: template_substitution
+                stopBy: end
+          - has:
+              kind: template_substitution
+              stopBy: end
+        stopBy: end
+founderImpact: Attackers can execute arbitrary SQL statements (UPDATE/DELETE/DROP) through interpolated ORM raw-SQL bypasses.
+causalWhy: Prisma $executeRawUnsafe and Drizzle/Knex sql.raw bypass tagged-template parameterization, allowing interpolated variables to alter SQL syntax.
+prescribedFix:
+  before: |
+    export async function promoteUser(prisma: any, role: string, id: string) {
+      return prisma.$executeRawUnsafe(`UPDATE users SET role = '${role}' WHERE id = ${id}`);
+    }
+  after: |
+    export async function promoteUser(prisma: any, role: string, id: string) {
+      return prisma.$executeRaw`UPDATE users SET role = ${role} WHERE id = ${id}`;
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not alter query semantics or transaction boundaries while parameterizing.
+  scope: Matches Prisma $executeRawUnsafe and sql.raw calls whose first SQL query argument uses interpolation or dynamic concatenation.
+  verificationDirective: Use tagged template prisma.$executeRaw`...` or parameterized sql`...` and verify with SQLi regression tests.
+---
+id: learned-orm-unsafe-raw-javascript
+language: javascript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- $executeRawUnsafe
+- raw
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: $DB.$executeRawUnsafe($QUERY)
+      - pattern: $DB.$executeRawUnsafe($QUERY, $$$REST)
+      - pattern: sql.raw($QUERY)
+      - pattern: sql.raw($QUERY, $$$REST)
+    - has:
+        all:
+        - pattern: $QUERY
+        - not:
+            any:
+            - kind: arrow_function
+            - kind: function_expression
+            - kind: function_declaration
+        - any:
+          - all:
+            - pattern: $LEFT + $RIGHT
+            - has:
+                any:
+                - kind: identifier
+                - kind: member_expression
+                - kind: subscript_expression
+                - kind: call_expression
+                - kind: template_substitution
+                stopBy: end
+          - has:
+              kind: template_substitution
+              stopBy: end
+        stopBy: end
+founderImpact: Attackers can execute arbitrary SQL statements (UPDATE/DELETE/DROP) through interpolated ORM raw-SQL bypasses.
+causalWhy: Prisma $executeRawUnsafe and Drizzle/Knex sql.raw bypass tagged-template parameterization, allowing interpolated variables to alter SQL syntax.
+prescribedFix:
+  before: |
+    async function promoteUser(prisma, role, id) {
+      return prisma.$executeRawUnsafe(`UPDATE users SET role = '${role}' WHERE id = ${id}`);
+    }
+  after: |
+    async function promoteUser(prisma, role, id) {
+      return prisma.$executeRaw`UPDATE users SET role = ${role} WHERE id = ${id}`;
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not alter query semantics or transaction boundaries while parameterizing.
+  scope: Matches Prisma $executeRawUnsafe and sql.raw calls in JavaScript whose first SQL query argument uses interpolation or dynamic concatenation.
+  verificationDirective: Use tagged template prisma.$executeRaw`...` or parameterized sql`...` and verify with SQLi regression tests.
+---
+id: learned-orm-unsafe-raw-tsx
+language: tsx
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- $executeRawUnsafe
+- raw
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: $DB.$executeRawUnsafe($QUERY)
+      - pattern: $DB.$executeRawUnsafe($QUERY, $$$REST)
+      - pattern: sql.raw($QUERY)
+      - pattern: sql.raw($QUERY, $$$REST)
+    - has:
+        all:
+        - pattern: $QUERY
+        - not:
+            any:
+            - kind: arrow_function
+            - kind: function_expression
+            - kind: function_declaration
+        - any:
+          - all:
+            - pattern: $LEFT + $RIGHT
+            - has:
+                any:
+                - kind: identifier
+                - kind: member_expression
+                - kind: subscript_expression
+                - kind: call_expression
+                - kind: template_substitution
+                stopBy: end
+          - has:
+              kind: template_substitution
+              stopBy: end
+        stopBy: end
+founderImpact: Attackers can execute arbitrary SQL statements (UPDATE/DELETE/DROP) through interpolated ORM raw-SQL bypasses.
+causalWhy: Prisma $executeRawUnsafe and Drizzle/Knex sql.raw bypass tagged-template parameterization, allowing interpolated variables to alter SQL syntax.
+prescribedFix:
+  before: |
+    export async function promoteUser(prisma: any, role: string, id: string) {
+      return prisma.$executeRawUnsafe(`UPDATE users SET role = '${role}' WHERE id = ${id}`);
+    }
+  after: |
+    export async function promoteUser(prisma: any, role: string, id: string) {
+      return prisma.$executeRaw`UPDATE users SET role = ${role} WHERE id = ${id}`;
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not alter query semantics or transaction boundaries while parameterizing.
+  scope: Matches Prisma $executeRawUnsafe and sql.raw calls in TSX whose first SQL query argument uses interpolation or dynamic concatenation.
+  verificationDirective: Use tagged template prisma.$executeRaw`...` or parameterized sql`...` and verify with SQLi regression tests.

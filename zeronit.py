@@ -119,7 +119,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
                 rel = ""
             start_line = (m.match_data.get("range") or {}).get("start", {}).get("line")
             line_no = start_line + 1 if isinstance(start_line, int) and start_line >= 0 else 1
-            if rel:
+            if rel and str(m.rule_id).startswith(("sec-1-sql-injection", "sec-2-ssrf-dynamic-url", "sec-4-command-injection", "learned-orm-unsafe-raw", "learned-path-traversal")):
                 existing_coords.add((rel.casefold(), line_no))
             m_text = str(m.match_data.get("text") or m.match_data.get("lines") or "")
             gr = resolve_match_grounding(rel, line_no, m.rule_id, m_text, backend, resolver=resolver)
@@ -556,7 +556,7 @@ def generate_report(
             native = m.get("match") or {}
             start_line = (native.get("range") or {}).get("start", {}).get("line")
             line_no = start_line + 1 if isinstance(start_line, int) and start_line >= 0 else 1
-            if rel:
+            if rel and str(m.get("ruleId") or "").startswith(("sec-1-sql-injection", "sec-2-ssrf-dynamic-url", "sec-4-command-injection", "learned-orm-unsafe-raw", "learned-path-traversal")):
                 existing_coords.add((rel.casefold(), line_no))
             m_text = str(native.get("text") or native.get("lines") or "")
             fr = analyze_match_flow(rel, line_no, str(m.get("ruleId") or ""), m_text, g_backend, resolver=g_resolver)

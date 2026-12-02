@@ -497,7 +497,8 @@ def _extract_ast_findings(matches, *, snapshot_root=None, file_map=None, target_
         norm_file=_norm_for_match(m)
         start_line=(native.get('range') or {}).get('start',{}).get('line')
         line=start_line+1 if isinstance(start_line,int) and start_line>=0 else 1
-        existing_coords.add((norm_file.casefold(), line))
+        if str(m.get('ruleId') or '').startswith(('sec-1-sql-injection', 'sec-2-ssrf-dynamic-url', 'sec-4-command-injection', 'learned-orm-unsafe-raw', 'learned-path-traversal')):
+            existing_coords.add((norm_file.casefold(), line))
         matched_text=re.sub(r'\s+',' ',str(native.get('text') or native.get('lines') or '').strip())[:240]
         summary=re.sub(r'\s+',' ',str(native.get('message') or '').strip())
         if not summary:

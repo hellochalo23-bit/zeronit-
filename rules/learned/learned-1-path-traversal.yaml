@@ -1,0 +1,1641 @@
+id: learned-path-traversal-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- readFile
+- readFileSync
+- writeFile
+- writeFileSync
+- sendFile
+matcher:
+  rule:
+    all:
+    - not:
+        all:
+        - pattern: res.sendFile($SF_TARGET, $SF_OPTS)
+        - has:
+            all:
+            - pattern: $SF_OPTS
+            - has:
+                any:
+                - kind: pair
+                  all:
+                  - has:
+                      field: key
+                      regex: ^root$
+                  - has:
+                      field: value
+                      all:
+                      - pattern: $SF_ROOT
+                      - not:
+                          has:
+                            any:
+                            - pattern: req.query
+                            - pattern: req.params
+                            - pattern: req.body
+                            stopBy: end
+                      - not:
+                          all:
+                          - kind: identifier
+                          - inside:
+                              kind: statement_block
+                              has:
+                                all:
+                                - any:
+                                  - pattern: const $SF_ROOT = $SF_ROOT_VAL
+                                  - pattern: let $SF_ROOT = $SF_ROOT_VAL
+                                  - pattern: var $SF_ROOT = $SF_ROOT_VAL
+                                - has:
+                                    all:
+                                    - any:
+                                      - pattern: req.query
+                                      - pattern: req.params
+                                      - pattern: req.body
+                                    - not:
+                                        inside:
+                                          any:
+                                          - pattern: path.basename($$$)
+                                          - pattern: path.posix.basename($$$)
+                                          - kind: ternary_expression
+                                            all:
+                                            - has:
+                                                field: consequence
+                                                kind: string
+                                            - has:
+                                                field: alternative
+                                                kind: string
+                                          stopBy: end
+                                    stopBy: end
+                                stopBy: end
+                              stopBy: end
+                          - not:
+                              inside:
+                                all:
+                                - any:
+                                  - kind: function_declaration
+                                  - kind: arrow_function
+                                  - kind: function_expression
+                                  - kind: method_definition
+                                - any:
+                                  - all:
+                                    - has:
+                                        pattern: path.resolve($$$)
+                                        stopBy: end
+                                    - has:
+                                        pattern: $SF_ROOT.startsWith($$$)
+                                        stopBy: end
+                                  - has:
+                                      pattern: path.relative($BASE, $SF_ROOT).startsWith($$$)
+                                      stopBy: end
+                                stopBy: end
+                - all:
+                  - kind: shorthand_property_identifier
+                  - regex: ^root$
+                  - not:
+                      all:
+                      - inside:
+                          kind: statement_block
+                          has:
+                            all:
+                            - any:
+                              - pattern: const root = $SF_ROOT_VAL
+                              - pattern: let root = $SF_ROOT_VAL
+                              - pattern: var root = $SF_ROOT_VAL
+                            - has:
+                                all:
+                                - any:
+                                  - pattern: req.query
+                                  - pattern: req.params
+                                  - pattern: req.body
+                                - not:
+                                    inside:
+                                      any:
+                                      - pattern: path.basename($$$)
+                                      - pattern: path.posix.basename($$$)
+                                      - kind: ternary_expression
+                                        all:
+                                        - has:
+                                            field: consequence
+                                            kind: string
+                                        - has:
+                                            field: alternative
+                                            kind: string
+                                      stopBy: end
+                                stopBy: end
+                            stopBy: end
+                          stopBy: end
+                      - not:
+                          inside:
+                            all:
+                            - any:
+                              - kind: function_declaration
+                              - kind: arrow_function
+                              - kind: function_expression
+                              - kind: method_definition
+                            - any:
+                              - all:
+                                - has:
+                                    pattern: path.resolve($$$)
+                                    stopBy: end
+                                - has:
+                                    pattern: root.startsWith($$$)
+                                    stopBy: end
+                              - has:
+                                  pattern: path.relative($BASE, root).startsWith($$$)
+                                  stopBy: end
+                            stopBy: end
+                stopBy: end
+            stopBy: end
+    - any:
+      - all:
+        - any:
+          - pattern: fs.readFile($TARGET, $$$REST)
+          - pattern: fs.readFile($TARGET)
+          - pattern: fs.readFileSync($TARGET, $$$REST)
+          - pattern: fs.readFileSync($TARGET)
+          - pattern: fs.promises.readFile($TARGET, $$$REST)
+          - pattern: fs.promises.readFile($TARGET)
+          - pattern: fs.writeFile($TARGET, $$$REST)
+          - pattern: fs.writeFileSync($TARGET, $$$REST)
+          - pattern: fs.promises.writeFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET)
+        - has:
+            all:
+            - pattern: $TARGET
+            - has:
+                all:
+                - any:
+                  - pattern: req.query
+                  - pattern: req.params
+                  - pattern: req.body
+                - not:
+                    inside:
+                      any:
+                      - pattern: path.basename($$$)
+                      - pattern: path.posix.basename($$$)
+                      - kind: ternary_expression
+                        all:
+                        - has:
+                            field: consequence
+                            kind: string
+                        - has:
+                            field: alternative
+                            kind: string
+                      stopBy: end
+                stopBy: end
+            stopBy: end
+        - not:
+            all:
+            - has:
+                kind: arguments
+                field: arguments
+                has:
+                  all:
+                  - pattern: $TARGET
+                  - pattern: path.resolve($$$)
+                  stopBy: neighbor
+                stopBy: neighbor
+            - inside:
+                all:
+                - any:
+                  - kind: function_declaration
+                  - kind: arrow_function
+                  - kind: function_expression
+                  - kind: method_definition
+                - any:
+                  - has:
+                      pattern: $TARGET.startsWith($$$)
+                      stopBy: end
+                  - all:
+                    - has:
+                        any:
+                        - pattern: const $RES = $TARGET
+                        - pattern: let $RES = $TARGET
+                        - pattern: var $RES = $TARGET
+                        stopBy: end
+                    - has:
+                        pattern: $RES.startsWith($$$)
+                        stopBy: end
+                  - has:
+                      pattern: path.relative($BASE, $TARGET).startsWith($$$)
+                      stopBy: end
+                  - all:
+                    - has:
+                        any:
+                        - pattern: const $REL = path.relative($BASE, $TARGET)
+                        - pattern: let $REL = path.relative($BASE, $TARGET)
+                        - pattern: var $REL = path.relative($BASE, $TARGET)
+                        stopBy: end
+                    - has:
+                        pattern: $REL.startsWith($$$)
+                        stopBy: end
+                stopBy: end
+      - all:
+        - any:
+          - pattern: fs.readFile($TARGET, $$$REST)
+          - pattern: fs.readFile($TARGET)
+          - pattern: fs.readFileSync($TARGET, $$$REST)
+          - pattern: fs.readFileSync($TARGET)
+          - pattern: fs.promises.readFile($TARGET, $$$REST)
+          - pattern: fs.promises.readFile($TARGET)
+          - pattern: fs.writeFile($TARGET, $$$REST)
+          - pattern: fs.writeFileSync($TARGET, $$$REST)
+          - pattern: fs.promises.writeFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET)
+        - inside:
+            kind: statement_block
+            has:
+              all:
+              - any:
+                - pattern: const $TARGET = path.join($$$ARGS)
+                - pattern: let $TARGET = path.join($$$ARGS)
+                - pattern: var $TARGET = path.join($$$ARGS)
+                - pattern: const $TARGET = $A + $B
+                - pattern: let $TARGET = $A + $B
+                - pattern: var $TARGET = $A + $B
+                - all:
+                  - any:
+                    - pattern: const $TARGET = $TPL
+                    - pattern: let $TARGET = $TPL
+                    - pattern: var $TARGET = $TPL
+                  - has:
+                      kind: template_string
+                      has:
+                        kind: template_substitution
+                        stopBy: end
+                      stopBy: end
+              - has:
+                  all:
+                  - any:
+                    - pattern: req.query
+                    - pattern: req.params
+                    - pattern: req.body
+                  - not:
+                      inside:
+                        any:
+                        - pattern: path.basename($$$)
+                        - pattern: path.posix.basename($$$)
+                        - kind: ternary_expression
+                          all:
+                          - has:
+                              field: consequence
+                              kind: string
+                          - has:
+                              field: alternative
+                              kind: string
+                        stopBy: end
+                  stopBy: end
+              stopBy: end
+            stopBy: end
+        - not:
+            inside:
+              all:
+              - any:
+                - kind: function_declaration
+                - kind: arrow_function
+                - kind: function_expression
+                - kind: method_definition
+              - any:
+                - all:
+                  - has:
+                      pattern: path.resolve($$$)
+                      stopBy: end
+                  - has:
+                      pattern: $TARGET.startsWith($$$)
+                      stopBy: end
+                - has:
+                    pattern: path.relative($BASE, $TARGET).startsWith($$$)
+                    stopBy: end
+                - all:
+                  - has:
+                      any:
+                      - pattern: const $REL = path.relative($BASE, $TARGET)
+                      - pattern: let $REL = path.relative($BASE, $TARGET)
+                      - pattern: var $REL = path.relative($BASE, $TARGET)
+                      stopBy: end
+                  - has:
+                      pattern: $REL.startsWith($$$)
+                      stopBy: end
+              stopBy: end
+      - all:
+        - pattern: res.sendFile($SF_TARGET, $SF_OPTS)
+        - has:
+            all:
+            - pattern: $SF_OPTS
+            - has:
+                any:
+                - kind: pair
+                  all:
+                  - has:
+                      field: key
+                      regex: ^root$
+                  - has:
+                      field: value
+                      any:
+                      - all:
+                        - pattern: $DIR
+                        - has:
+                            all:
+                            - any:
+                              - pattern: req.query
+                              - pattern: req.params
+                              - pattern: req.body
+                            - not:
+                                inside:
+                                  any:
+                                  - pattern: path.basename($$$)
+                                  - pattern: path.posix.basename($$$)
+                                  - kind: ternary_expression
+                                    all:
+                                    - has:
+                                        field: consequence
+                                        kind: string
+                                    - has:
+                                        field: alternative
+                                        kind: string
+                                  stopBy: end
+                            stopBy: end
+                      - all:
+                        - pattern: $DIR
+                        - kind: identifier
+                        - inside:
+                            kind: statement_block
+                            has:
+                              all:
+                              - any:
+                                - pattern: const $DIR = $DIR_VAL
+                                - pattern: let $DIR = $DIR_VAL
+                                - pattern: var $DIR = $DIR_VAL
+                              - has:
+                                  all:
+                                  - any:
+                                    - pattern: req.query
+                                    - pattern: req.params
+                                    - pattern: req.body
+                                  - not:
+                                      inside:
+                                        any:
+                                        - pattern: path.basename($$$)
+                                        - pattern: path.posix.basename($$$)
+                                        - kind: ternary_expression
+                                          all:
+                                          - has:
+                                              field: consequence
+                                              kind: string
+                                          - has:
+                                              field: alternative
+                                              kind: string
+                                        stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                            stopBy: end
+                - all:
+                  - kind: shorthand_property_identifier
+                  - regex: ^root$
+                  - pattern: $DIR
+                  - inside:
+                      kind: statement_block
+                      has:
+                        all:
+                        - any:
+                          - pattern: const root = $DIR_VAL
+                          - pattern: let root = $DIR_VAL
+                          - pattern: var root = $DIR_VAL
+                        - has:
+                            all:
+                            - any:
+                              - pattern: req.query
+                              - pattern: req.params
+                              - pattern: req.body
+                            - not:
+                                inside:
+                                  any:
+                                  - pattern: path.basename($$$)
+                                  - pattern: path.posix.basename($$$)
+                                  - kind: ternary_expression
+                                    all:
+                                    - has:
+                                        field: consequence
+                                        kind: string
+                                    - has:
+                                        field: alternative
+                                        kind: string
+                                  stopBy: end
+                            stopBy: end
+                        stopBy: end
+                      stopBy: end
+                stopBy: end
+            stopBy: end
+        - not:
+            inside:
+              all:
+              - any:
+                - kind: function_declaration
+                - kind: arrow_function
+                - kind: function_expression
+                - kind: method_definition
+              - any:
+                - all:
+                  - has:
+                      pattern: path.resolve($$$)
+                      stopBy: end
+                  - has:
+                      pattern: $DIR.startsWith($$$)
+                      stopBy: end
+                - has:
+                    pattern: path.relative($BASE, $DIR).startsWith($$$)
+                    stopBy: end
+                - all:
+                  - has:
+                      any:
+                      - pattern: const $REL = path.relative($BASE, $DIR)
+                      - pattern: let $REL = path.relative($BASE, $DIR)
+                      - pattern: var $REL = path.relative($BASE, $DIR)
+                      stopBy: end
+                  - has:
+                      pattern: $REL.startsWith($$$)
+                      stopBy: end
+              stopBy: end
+founderImpact: Attackers can read or overwrite arbitrary server files (such as .env secrets or SSH keys) via ../ path traversal sequences.
+causalWhy: Joining, interpolating, or concatenating untrusted request input directly into filesystem paths allows directory traversal outside the intended root directory unless canonicalized and containment-checked.
+prescribedFix:
+  before: |
+    import fs from 'fs';
+    import path from 'path';
+    export function downloadReport(req: any, res: any) {
+      const filePath = path.join('/var/app/uploads', req.params.file);
+      return fs.readFileSync(filePath, 'utf8');
+    }
+  after: |
+    import fs from 'fs';
+    import path from 'path';
+    export function downloadReport(req: any, res: any) {
+      const baseDir = path.resolve('/var/app/uploads');
+      const target = path.resolve(baseDir, String(req.params.file));
+      if (!target.startsWith(baseDir + path.sep)) {
+        throw new Error('Forbidden path');
+      }
+      return fs.readFileSync(target, 'utf8');
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated route handlers or response formats.
+  scope: Matches direct or same-block request-derived filesystem path reads/writes lacking per-input path.basename, trusted Express root option, or target-bound containment.
+  verificationDirective: Verify canonical path containment rejects '../etc/passwd' and sibling prefix bypasses before merging.
+---
+id: learned-path-traversal-javascript
+language: javascript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- readFile
+- readFileSync
+- writeFile
+- writeFileSync
+- sendFile
+matcher:
+  rule:
+    all:
+    - not:
+        all:
+        - pattern: res.sendFile($SF_TARGET, $SF_OPTS)
+        - has:
+            all:
+            - pattern: $SF_OPTS
+            - has:
+                any:
+                - kind: pair
+                  all:
+                  - has:
+                      field: key
+                      regex: ^root$
+                  - has:
+                      field: value
+                      all:
+                      - pattern: $SF_ROOT
+                      - not:
+                          has:
+                            any:
+                            - pattern: req.query
+                            - pattern: req.params
+                            - pattern: req.body
+                            stopBy: end
+                      - not:
+                          all:
+                          - kind: identifier
+                          - inside:
+                              kind: statement_block
+                              has:
+                                all:
+                                - any:
+                                  - pattern: const $SF_ROOT = $SF_ROOT_VAL
+                                  - pattern: let $SF_ROOT = $SF_ROOT_VAL
+                                  - pattern: var $SF_ROOT = $SF_ROOT_VAL
+                                - has:
+                                    all:
+                                    - any:
+                                      - pattern: req.query
+                                      - pattern: req.params
+                                      - pattern: req.body
+                                    - not:
+                                        inside:
+                                          any:
+                                          - pattern: path.basename($$$)
+                                          - pattern: path.posix.basename($$$)
+                                          - kind: ternary_expression
+                                            all:
+                                            - has:
+                                                field: consequence
+                                                kind: string
+                                            - has:
+                                                field: alternative
+                                                kind: string
+                                          stopBy: end
+                                    stopBy: end
+                                stopBy: end
+                              stopBy: end
+                          - not:
+                              inside:
+                                all:
+                                - any:
+                                  - kind: function_declaration
+                                  - kind: arrow_function
+                                  - kind: function_expression
+                                  - kind: method_definition
+                                - any:
+                                  - all:
+                                    - has:
+                                        pattern: path.resolve($$$)
+                                        stopBy: end
+                                    - has:
+                                        pattern: $SF_ROOT.startsWith($$$)
+                                        stopBy: end
+                                  - has:
+                                      pattern: path.relative($BASE, $SF_ROOT).startsWith($$$)
+                                      stopBy: end
+                                stopBy: end
+                - all:
+                  - kind: shorthand_property_identifier
+                  - regex: ^root$
+                  - not:
+                      all:
+                      - inside:
+                          kind: statement_block
+                          has:
+                            all:
+                            - any:
+                              - pattern: const root = $SF_ROOT_VAL
+                              - pattern: let root = $SF_ROOT_VAL
+                              - pattern: var root = $SF_ROOT_VAL
+                            - has:
+                                all:
+                                - any:
+                                  - pattern: req.query
+                                  - pattern: req.params
+                                  - pattern: req.body
+                                - not:
+                                    inside:
+                                      any:
+                                      - pattern: path.basename($$$)
+                                      - pattern: path.posix.basename($$$)
+                                      - kind: ternary_expression
+                                        all:
+                                        - has:
+                                            field: consequence
+                                            kind: string
+                                        - has:
+                                            field: alternative
+                                            kind: string
+                                      stopBy: end
+                                stopBy: end
+                            stopBy: end
+                          stopBy: end
+                      - not:
+                          inside:
+                            all:
+                            - any:
+                              - kind: function_declaration
+                              - kind: arrow_function
+                              - kind: function_expression
+                              - kind: method_definition
+                            - any:
+                              - all:
+                                - has:
+                                    pattern: path.resolve($$$)
+                                    stopBy: end
+                                - has:
+                                    pattern: root.startsWith($$$)
+                                    stopBy: end
+                              - has:
+                                  pattern: path.relative($BASE, root).startsWith($$$)
+                                  stopBy: end
+                            stopBy: end
+                stopBy: end
+            stopBy: end
+    - any:
+      - all:
+        - any:
+          - pattern: fs.readFile($TARGET, $$$REST)
+          - pattern: fs.readFile($TARGET)
+          - pattern: fs.readFileSync($TARGET, $$$REST)
+          - pattern: fs.readFileSync($TARGET)
+          - pattern: fs.promises.readFile($TARGET, $$$REST)
+          - pattern: fs.promises.readFile($TARGET)
+          - pattern: fs.writeFile($TARGET, $$$REST)
+          - pattern: fs.writeFileSync($TARGET, $$$REST)
+          - pattern: fs.promises.writeFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET)
+        - has:
+            all:
+            - pattern: $TARGET
+            - has:
+                all:
+                - any:
+                  - pattern: req.query
+                  - pattern: req.params
+                  - pattern: req.body
+                - not:
+                    inside:
+                      any:
+                      - pattern: path.basename($$$)
+                      - pattern: path.posix.basename($$$)
+                      - kind: ternary_expression
+                        all:
+                        - has:
+                            field: consequence
+                            kind: string
+                        - has:
+                            field: alternative
+                            kind: string
+                      stopBy: end
+                stopBy: end
+            stopBy: end
+        - not:
+            all:
+            - has:
+                kind: arguments
+                field: arguments
+                has:
+                  all:
+                  - pattern: $TARGET
+                  - pattern: path.resolve($$$)
+                  stopBy: neighbor
+                stopBy: neighbor
+            - inside:
+                all:
+                - any:
+                  - kind: function_declaration
+                  - kind: arrow_function
+                  - kind: function_expression
+                  - kind: method_definition
+                - any:
+                  - has:
+                      pattern: $TARGET.startsWith($$$)
+                      stopBy: end
+                  - all:
+                    - has:
+                        any:
+                        - pattern: const $RES = $TARGET
+                        - pattern: let $RES = $TARGET
+                        - pattern: var $RES = $TARGET
+                        stopBy: end
+                    - has:
+                        pattern: $RES.startsWith($$$)
+                        stopBy: end
+                  - has:
+                      pattern: path.relative($BASE, $TARGET).startsWith($$$)
+                      stopBy: end
+                  - all:
+                    - has:
+                        any:
+                        - pattern: const $REL = path.relative($BASE, $TARGET)
+                        - pattern: let $REL = path.relative($BASE, $TARGET)
+                        - pattern: var $REL = path.relative($BASE, $TARGET)
+                        stopBy: end
+                    - has:
+                        pattern: $REL.startsWith($$$)
+                        stopBy: end
+                stopBy: end
+      - all:
+        - any:
+          - pattern: fs.readFile($TARGET, $$$REST)
+          - pattern: fs.readFile($TARGET)
+          - pattern: fs.readFileSync($TARGET, $$$REST)
+          - pattern: fs.readFileSync($TARGET)
+          - pattern: fs.promises.readFile($TARGET, $$$REST)
+          - pattern: fs.promises.readFile($TARGET)
+          - pattern: fs.writeFile($TARGET, $$$REST)
+          - pattern: fs.writeFileSync($TARGET, $$$REST)
+          - pattern: fs.promises.writeFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET)
+        - inside:
+            kind: statement_block
+            has:
+              all:
+              - any:
+                - pattern: const $TARGET = path.join($$$ARGS)
+                - pattern: let $TARGET = path.join($$$ARGS)
+                - pattern: var $TARGET = path.join($$$ARGS)
+                - pattern: const $TARGET = $A + $B
+                - pattern: let $TARGET = $A + $B
+                - pattern: var $TARGET = $A + $B
+                - all:
+                  - any:
+                    - pattern: const $TARGET = $TPL
+                    - pattern: let $TARGET = $TPL
+                    - pattern: var $TARGET = $TPL
+                  - has:
+                      kind: template_string
+                      has:
+                        kind: template_substitution
+                        stopBy: end
+                      stopBy: end
+              - has:
+                  all:
+                  - any:
+                    - pattern: req.query
+                    - pattern: req.params
+                    - pattern: req.body
+                  - not:
+                      inside:
+                        any:
+                        - pattern: path.basename($$$)
+                        - pattern: path.posix.basename($$$)
+                        - kind: ternary_expression
+                          all:
+                          - has:
+                              field: consequence
+                              kind: string
+                          - has:
+                              field: alternative
+                              kind: string
+                        stopBy: end
+                  stopBy: end
+              stopBy: end
+            stopBy: end
+        - not:
+            inside:
+              all:
+              - any:
+                - kind: function_declaration
+                - kind: arrow_function
+                - kind: function_expression
+                - kind: method_definition
+              - any:
+                - all:
+                  - has:
+                      pattern: path.resolve($$$)
+                      stopBy: end
+                  - has:
+                      pattern: $TARGET.startsWith($$$)
+                      stopBy: end
+                - has:
+                    pattern: path.relative($BASE, $TARGET).startsWith($$$)
+                    stopBy: end
+                - all:
+                  - has:
+                      any:
+                      - pattern: const $REL = path.relative($BASE, $TARGET)
+                      - pattern: let $REL = path.relative($BASE, $TARGET)
+                      - pattern: var $REL = path.relative($BASE, $TARGET)
+                      stopBy: end
+                  - has:
+                      pattern: $REL.startsWith($$$)
+                      stopBy: end
+              stopBy: end
+      - all:
+        - pattern: res.sendFile($SF_TARGET, $SF_OPTS)
+        - has:
+            all:
+            - pattern: $SF_OPTS
+            - has:
+                any:
+                - kind: pair
+                  all:
+                  - has:
+                      field: key
+                      regex: ^root$
+                  - has:
+                      field: value
+                      any:
+                      - all:
+                        - pattern: $DIR
+                        - has:
+                            all:
+                            - any:
+                              - pattern: req.query
+                              - pattern: req.params
+                              - pattern: req.body
+                            - not:
+                                inside:
+                                  any:
+                                  - pattern: path.basename($$$)
+                                  - pattern: path.posix.basename($$$)
+                                  - kind: ternary_expression
+                                    all:
+                                    - has:
+                                        field: consequence
+                                        kind: string
+                                    - has:
+                                        field: alternative
+                                        kind: string
+                                  stopBy: end
+                            stopBy: end
+                      - all:
+                        - pattern: $DIR
+                        - kind: identifier
+                        - inside:
+                            kind: statement_block
+                            has:
+                              all:
+                              - any:
+                                - pattern: const $DIR = $DIR_VAL
+                                - pattern: let $DIR = $DIR_VAL
+                                - pattern: var $DIR = $DIR_VAL
+                              - has:
+                                  all:
+                                  - any:
+                                    - pattern: req.query
+                                    - pattern: req.params
+                                    - pattern: req.body
+                                  - not:
+                                      inside:
+                                        any:
+                                        - pattern: path.basename($$$)
+                                        - pattern: path.posix.basename($$$)
+                                        - kind: ternary_expression
+                                          all:
+                                          - has:
+                                              field: consequence
+                                              kind: string
+                                          - has:
+                                              field: alternative
+                                              kind: string
+                                        stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                            stopBy: end
+                - all:
+                  - kind: shorthand_property_identifier
+                  - regex: ^root$
+                  - pattern: $DIR
+                  - inside:
+                      kind: statement_block
+                      has:
+                        all:
+                        - any:
+                          - pattern: const root = $DIR_VAL
+                          - pattern: let root = $DIR_VAL
+                          - pattern: var root = $DIR_VAL
+                        - has:
+                            all:
+                            - any:
+                              - pattern: req.query
+                              - pattern: req.params
+                              - pattern: req.body
+                            - not:
+                                inside:
+                                  any:
+                                  - pattern: path.basename($$$)
+                                  - pattern: path.posix.basename($$$)
+                                  - kind: ternary_expression
+                                    all:
+                                    - has:
+                                        field: consequence
+                                        kind: string
+                                    - has:
+                                        field: alternative
+                                        kind: string
+                                  stopBy: end
+                            stopBy: end
+                        stopBy: end
+                      stopBy: end
+                stopBy: end
+            stopBy: end
+        - not:
+            inside:
+              all:
+              - any:
+                - kind: function_declaration
+                - kind: arrow_function
+                - kind: function_expression
+                - kind: method_definition
+              - any:
+                - all:
+                  - has:
+                      pattern: path.resolve($$$)
+                      stopBy: end
+                  - has:
+                      pattern: $DIR.startsWith($$$)
+                      stopBy: end
+                - has:
+                    pattern: path.relative($BASE, $DIR).startsWith($$$)
+                    stopBy: end
+                - all:
+                  - has:
+                      any:
+                      - pattern: const $REL = path.relative($BASE, $DIR)
+                      - pattern: let $REL = path.relative($BASE, $DIR)
+                      - pattern: var $REL = path.relative($BASE, $DIR)
+                      stopBy: end
+                  - has:
+                      pattern: $REL.startsWith($$$)
+                      stopBy: end
+              stopBy: end
+founderImpact: Attackers can read or overwrite arbitrary server files (such as .env secrets or SSH keys) via ../ path traversal sequences.
+causalWhy: Joining, interpolating, or concatenating untrusted request input directly into filesystem paths allows directory traversal outside the intended root directory unless canonicalized and containment-checked.
+prescribedFix:
+  before: |
+    const fs = require('fs');
+    const path = require('path');
+    function downloadReport(req, res) {
+      const filePath = path.join('/var/app/uploads', req.params.file);
+      return fs.readFileSync(filePath, 'utf8');
+    }
+  after: |
+    const fs = require('fs');
+    const path = require('path');
+    function downloadReport(req, res) {
+      const baseDir = path.resolve('/var/app/uploads');
+      const target = path.resolve(baseDir, String(req.params.file));
+      if (!target.startsWith(baseDir + path.sep)) {
+        throw new Error('Forbidden path');
+      }
+      return fs.readFileSync(target, 'utf8');
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated route handlers or response formats.
+  scope: Matches direct or same-block request-derived filesystem path reads/writes in JavaScript lacking per-input path.basename, trusted Express root option, or target-bound containment.
+  verificationDirective: Verify canonical path containment rejects '../etc/passwd' and sibling prefix bypasses before merging.
+---
+id: learned-path-traversal-tsx
+language: tsx
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- readFile
+- readFileSync
+- writeFile
+- writeFileSync
+- sendFile
+matcher:
+  rule:
+    all:
+    - not:
+        all:
+        - pattern: res.sendFile($SF_TARGET, $SF_OPTS)
+        - has:
+            all:
+            - pattern: $SF_OPTS
+            - has:
+                any:
+                - kind: pair
+                  all:
+                  - has:
+                      field: key
+                      regex: ^root$
+                  - has:
+                      field: value
+                      all:
+                      - pattern: $SF_ROOT
+                      - not:
+                          has:
+                            any:
+                            - pattern: req.query
+                            - pattern: req.params
+                            - pattern: req.body
+                            stopBy: end
+                      - not:
+                          all:
+                          - kind: identifier
+                          - inside:
+                              kind: statement_block
+                              has:
+                                all:
+                                - any:
+                                  - pattern: const $SF_ROOT = $SF_ROOT_VAL
+                                  - pattern: let $SF_ROOT = $SF_ROOT_VAL
+                                  - pattern: var $SF_ROOT = $SF_ROOT_VAL
+                                - has:
+                                    all:
+                                    - any:
+                                      - pattern: req.query
+                                      - pattern: req.params
+                                      - pattern: req.body
+                                    - not:
+                                        inside:
+                                          any:
+                                          - pattern: path.basename($$$)
+                                          - pattern: path.posix.basename($$$)
+                                          - kind: ternary_expression
+                                            all:
+                                            - has:
+                                                field: consequence
+                                                kind: string
+                                            - has:
+                                                field: alternative
+                                                kind: string
+                                          stopBy: end
+                                    stopBy: end
+                                stopBy: end
+                              stopBy: end
+                          - not:
+                              inside:
+                                all:
+                                - any:
+                                  - kind: function_declaration
+                                  - kind: arrow_function
+                                  - kind: function_expression
+                                  - kind: method_definition
+                                - any:
+                                  - all:
+                                    - has:
+                                        pattern: path.resolve($$$)
+                                        stopBy: end
+                                    - has:
+                                        pattern: $SF_ROOT.startsWith($$$)
+                                        stopBy: end
+                                  - has:
+                                      pattern: path.relative($BASE, $SF_ROOT).startsWith($$$)
+                                      stopBy: end
+                                stopBy: end
+                - all:
+                  - kind: shorthand_property_identifier
+                  - regex: ^root$
+                  - not:
+                      all:
+                      - inside:
+                          kind: statement_block
+                          has:
+                            all:
+                            - any:
+                              - pattern: const root = $SF_ROOT_VAL
+                              - pattern: let root = $SF_ROOT_VAL
+                              - pattern: var root = $SF_ROOT_VAL
+                            - has:
+                                all:
+                                - any:
+                                  - pattern: req.query
+                                  - pattern: req.params
+                                  - pattern: req.body
+                                - not:
+                                    inside:
+                                      any:
+                                      - pattern: path.basename($$$)
+                                      - pattern: path.posix.basename($$$)
+                                      - kind: ternary_expression
+                                        all:
+                                        - has:
+                                            field: consequence
+                                            kind: string
+                                        - has:
+                                            field: alternative
+                                            kind: string
+                                      stopBy: end
+                                stopBy: end
+                            stopBy: end
+                          stopBy: end
+                      - not:
+                          inside:
+                            all:
+                            - any:
+                              - kind: function_declaration
+                              - kind: arrow_function
+                              - kind: function_expression
+                              - kind: method_definition
+                            - any:
+                              - all:
+                                - has:
+                                    pattern: path.resolve($$$)
+                                    stopBy: end
+                                - has:
+                                    pattern: root.startsWith($$$)
+                                    stopBy: end
+                              - has:
+                                  pattern: path.relative($BASE, root).startsWith($$$)
+                                  stopBy: end
+                            stopBy: end
+                stopBy: end
+            stopBy: end
+    - any:
+      - all:
+        - any:
+          - pattern: fs.readFile($TARGET, $$$REST)
+          - pattern: fs.readFile($TARGET)
+          - pattern: fs.readFileSync($TARGET, $$$REST)
+          - pattern: fs.readFileSync($TARGET)
+          - pattern: fs.promises.readFile($TARGET, $$$REST)
+          - pattern: fs.promises.readFile($TARGET)
+          - pattern: fs.writeFile($TARGET, $$$REST)
+          - pattern: fs.writeFileSync($TARGET, $$$REST)
+          - pattern: fs.promises.writeFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET)
+        - has:
+            all:
+            - pattern: $TARGET
+            - has:
+                all:
+                - any:
+                  - pattern: req.query
+                  - pattern: req.params
+                  - pattern: req.body
+                - not:
+                    inside:
+                      any:
+                      - pattern: path.basename($$$)
+                      - pattern: path.posix.basename($$$)
+                      - kind: ternary_expression
+                        all:
+                        - has:
+                            field: consequence
+                            kind: string
+                        - has:
+                            field: alternative
+                            kind: string
+                      stopBy: end
+                stopBy: end
+            stopBy: end
+        - not:
+            all:
+            - has:
+                kind: arguments
+                field: arguments
+                has:
+                  all:
+                  - pattern: $TARGET
+                  - pattern: path.resolve($$$)
+                  stopBy: neighbor
+                stopBy: neighbor
+            - inside:
+                all:
+                - any:
+                  - kind: function_declaration
+                  - kind: arrow_function
+                  - kind: function_expression
+                  - kind: method_definition
+                - any:
+                  - has:
+                      pattern: $TARGET.startsWith($$$)
+                      stopBy: end
+                  - all:
+                    - has:
+                        any:
+                        - pattern: const $RES = $TARGET
+                        - pattern: let $RES = $TARGET
+                        - pattern: var $RES = $TARGET
+                        stopBy: end
+                    - has:
+                        pattern: $RES.startsWith($$$)
+                        stopBy: end
+                  - has:
+                      pattern: path.relative($BASE, $TARGET).startsWith($$$)
+                      stopBy: end
+                  - all:
+                    - has:
+                        any:
+                        - pattern: const $REL = path.relative($BASE, $TARGET)
+                        - pattern: let $REL = path.relative($BASE, $TARGET)
+                        - pattern: var $REL = path.relative($BASE, $TARGET)
+                        stopBy: end
+                    - has:
+                        pattern: $REL.startsWith($$$)
+                        stopBy: end
+                stopBy: end
+      - all:
+        - any:
+          - pattern: fs.readFile($TARGET, $$$REST)
+          - pattern: fs.readFile($TARGET)
+          - pattern: fs.readFileSync($TARGET, $$$REST)
+          - pattern: fs.readFileSync($TARGET)
+          - pattern: fs.promises.readFile($TARGET, $$$REST)
+          - pattern: fs.promises.readFile($TARGET)
+          - pattern: fs.writeFile($TARGET, $$$REST)
+          - pattern: fs.writeFileSync($TARGET, $$$REST)
+          - pattern: fs.promises.writeFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET, $$$REST)
+          - pattern: res.sendFile($TARGET)
+        - inside:
+            kind: statement_block
+            has:
+              all:
+              - any:
+                - pattern: const $TARGET = path.join($$$ARGS)
+                - pattern: let $TARGET = path.join($$$ARGS)
+                - pattern: var $TARGET = path.join($$$ARGS)
+                - pattern: const $TARGET = $A + $B
+                - pattern: let $TARGET = $A + $B
+                - pattern: var $TARGET = $A + $B
+                - all:
+                  - any:
+                    - pattern: const $TARGET = $TPL
+                    - pattern: let $TARGET = $TPL
+                    - pattern: var $TARGET = $TPL
+                  - has:
+                      kind: template_string
+                      has:
+                        kind: template_substitution
+                        stopBy: end
+                      stopBy: end
+              - has:
+                  all:
+                  - any:
+                    - pattern: req.query
+                    - pattern: req.params
+                    - pattern: req.body
+                  - not:
+                      inside:
+                        any:
+                        - pattern: path.basename($$$)
+                        - pattern: path.posix.basename($$$)
+                        - kind: ternary_expression
+                          all:
+                          - has:
+                              field: consequence
+                              kind: string
+                          - has:
+                              field: alternative
+                              kind: string
+                        stopBy: end
+                  stopBy: end
+              stopBy: end
+            stopBy: end
+        - not:
+            inside:
+              all:
+              - any:
+                - kind: function_declaration
+                - kind: arrow_function
+                - kind: function_expression
+                - kind: method_definition
+              - any:
+                - all:
+                  - has:
+                      pattern: path.resolve($$$)
+                      stopBy: end
+                  - has:
+                      pattern: $TARGET.startsWith($$$)
+                      stopBy: end
+                - has:
+                    pattern: path.relative($BASE, $TARGET).startsWith($$$)
+                    stopBy: end
+                - all:
+                  - has:
+                      any:
+                      - pattern: const $REL = path.relative($BASE, $TARGET)
+                      - pattern: let $REL = path.relative($BASE, $TARGET)
+                      - pattern: var $REL = path.relative($BASE, $TARGET)
+                      stopBy: end
+                  - has:
+                      pattern: $REL.startsWith($$$)
+                      stopBy: end
+              stopBy: end
+      - all:
+        - pattern: res.sendFile($SF_TARGET, $SF_OPTS)
+        - has:
+            all:
+            - pattern: $SF_OPTS
+            - has:
+                any:
+                - kind: pair
+                  all:
+                  - has:
+                      field: key
+                      regex: ^root$
+                  - has:
+                      field: value
+                      any:
+                      - all:
+                        - pattern: $DIR
+                        - has:
+                            all:
+                            - any:
+                              - pattern: req.query
+                              - pattern: req.params
+                              - pattern: req.body
+                            - not:
+                                inside:
+                                  any:
+                                  - pattern: path.basename($$$)
+                                  - pattern: path.posix.basename($$$)
+                                  - kind: ternary_expression
+                                    all:
+                                    - has:
+                                        field: consequence
+                                        kind: string
+                                    - has:
+                                        field: alternative
+                                        kind: string
+                                  stopBy: end
+                            stopBy: end
+                      - all:
+                        - pattern: $DIR
+                        - kind: identifier
+                        - inside:
+                            kind: statement_block
+                            has:
+                              all:
+                              - any:
+                                - pattern: const $DIR = $DIR_VAL
+                                - pattern: let $DIR = $DIR_VAL
+                                - pattern: var $DIR = $DIR_VAL
+                              - has:
+                                  all:
+                                  - any:
+                                    - pattern: req.query
+                                    - pattern: req.params
+                                    - pattern: req.body
+                                  - not:
+                                      inside:
+                                        any:
+                                        - pattern: path.basename($$$)
+                                        - pattern: path.posix.basename($$$)
+                                        - kind: ternary_expression
+                                          all:
+                                          - has:
+                                              field: consequence
+                                              kind: string
+                                          - has:
+                                              field: alternative
+                                              kind: string
+                                        stopBy: end
+                                  stopBy: end
+                              stopBy: end
+                            stopBy: end
+                - all:
+                  - kind: shorthand_property_identifier
+                  - regex: ^root$
+                  - pattern: $DIR
+                  - inside:
+                      kind: statement_block
+                      has:
+                        all:
+                        - any:
+                          - pattern: const root = $DIR_VAL
+                          - pattern: let root = $DIR_VAL
+                          - pattern: var root = $DIR_VAL
+                        - has:
+                            all:
+                            - any:
+                              - pattern: req.query
+                              - pattern: req.params
+                              - pattern: req.body
+                            - not:
+                                inside:
+                                  any:
+                                  - pattern: path.basename($$$)
+                                  - pattern: path.posix.basename($$$)
+                                  - kind: ternary_expression
+                                    all:
+                                    - has:
+                                        field: consequence
+                                        kind: string
+                                    - has:
+                                        field: alternative
+                                        kind: string
+                                  stopBy: end
+                            stopBy: end
+                        stopBy: end
+                      stopBy: end
+                stopBy: end
+            stopBy: end
+        - not:
+            inside:
+              all:
+              - any:
+                - kind: function_declaration
+                - kind: arrow_function
+                - kind: function_expression
+                - kind: method_definition
+              - any:
+                - all:
+                  - has:
+                      pattern: path.resolve($$$)
+                      stopBy: end
+                  - has:
+                      pattern: $DIR.startsWith($$$)
+                      stopBy: end
+                - has:
+                    pattern: path.relative($BASE, $DIR).startsWith($$$)
+                    stopBy: end
+                - all:
+                  - has:
+                      any:
+                      - pattern: const $REL = path.relative($BASE, $DIR)
+                      - pattern: let $REL = path.relative($BASE, $DIR)
+                      - pattern: var $REL = path.relative($BASE, $DIR)
+                      stopBy: end
+                  - has:
+                      pattern: $REL.startsWith($$$)
+                      stopBy: end
+              stopBy: end
+founderImpact: Attackers can read or overwrite arbitrary server files (such as .env secrets or SSH keys) via ../ path traversal sequences.
+causalWhy: Joining, interpolating, or concatenating untrusted request input directly into filesystem paths allows directory traversal outside the intended root directory unless canonicalized and containment-checked.
+prescribedFix:
+  before: |
+    import fs from 'fs';
+    import path from 'path';
+    export function downloadReport(req: any, res: any) {
+      const filePath = path.join('/var/app/uploads', req.params.file);
+      return fs.readFileSync(filePath, 'utf8');
+    }
+  after: |
+    import fs from 'fs';
+    import path from 'path';
+    export function downloadReport(req: any, res: any) {
+      const baseDir = path.resolve('/var/app/uploads');
+      const target = path.resolve(baseDir, String(req.params.file));
+      if (!target.startsWith(baseDir + path.sep)) {
+        throw new Error('Forbidden path');
+      }
+      return fs.readFileSync(target, 'utf8');
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not change unrelated route handlers or response formats.
+  scope: Matches direct or same-block request-derived filesystem path reads/writes in TSX lacking per-input path.basename, trusted Express root option, or target-bound containment.
+  verificationDirective: Verify canonical path containment rejects '../etc/passwd' and sibling prefix bypasses before merging.
+---
+id: learned-path-traversal-python
+language: python
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- open
+- send_file
+- Path
+matcher:
+  rule:
+    any:
+    - all:
+      - any:
+        - pattern: open($TARGET)
+        - pattern: open($TARGET, $$$REST)
+        - pattern: send_file($TARGET)
+        - pattern: send_file($TARGET, $$$REST)
+        - pattern: Path($TARGET).read_text($$$REST)
+        - pattern: Path($TARGET).read_bytes($$$REST)
+      - has:
+          all:
+          - pattern: $TARGET
+          - has:
+              all:
+              - any:
+                - pattern: request.args
+                - pattern: request.GET
+                - pattern: request.form
+                - pattern: request.POST
+                - pattern: request.query_params
+              - not:
+                  inside:
+                    any:
+                    - pattern: os.path.basename($$$)
+                    - pattern: secure_filename($$$)
+                    - pattern: Path($$$).name
+                    stopBy: end
+              stopBy: end
+          stopBy: end
+    - all:
+      - any:
+        - pattern: open($TARGET)
+        - pattern: open($TARGET, $$$REST)
+        - pattern: send_file($TARGET)
+        - pattern: send_file($TARGET, $$$REST)
+        - pattern: Path($TARGET).read_text($$$REST)
+        - pattern: Path($TARGET).read_bytes($$$REST)
+      - inside:
+          kind: block
+          has:
+            all:
+            - any:
+              - pattern: $TARGET = os.path.join($$$ARGS)
+              - pattern: $TARGET = Path($$$ARGS)
+              - pattern: $TARGET = $A + $B
+              - all:
+                - pattern: $TARGET = $FSTR
+                - has:
+                    kind: string
+                    has:
+                      kind: interpolation
+                      stopBy: end
+                    stopBy: end
+            - has:
+                all:
+                - any:
+                  - pattern: request.args
+                  - pattern: request.GET
+                  - pattern: request.form
+                  - pattern: request.POST
+                  - pattern: request.query_params
+                - not:
+                    inside:
+                      any:
+                      - pattern: os.path.basename($$$)
+                      - pattern: secure_filename($$$)
+                      - pattern: Path($$$).name
+                      stopBy: end
+                stopBy: end
+            stopBy: end
+          stopBy: end
+      - not:
+          inside:
+            kind: function_definition
+            any:
+            - all:
+              - has:
+                  pattern: $BASE.resolve($$$)
+                  stopBy: end
+              - any:
+                - has:
+                    pattern: $TARGET.is_relative_to($$$)
+                    stopBy: end
+                - has:
+                    pattern: os.path.commonpath($$$)
+                    has:
+                      pattern: $TARGET
+                      stopBy: end
+                    stopBy: end
+                - has:
+                    pattern: commonpath($$$)
+                    has:
+                      pattern: $TARGET
+                      stopBy: end
+                    stopBy: end
+            - has:
+                pattern: os.path.realpath($TARGET).startswith($$$)
+                stopBy: end
+            - all:
+              - has:
+                  any:
+                  - pattern: $RP = os.path.realpath($TARGET)
+                  - pattern: $RP = realpath($TARGET)
+                  stopBy: end
+              - has:
+                  pattern: $RP.startswith($$$)
+                  stopBy: end
+            - all:
+              - has:
+                  pattern: os.path.abspath($TARGET)
+                  stopBy: end
+              - any:
+                - has:
+                    pattern: os.path.commonpath($$$)
+                    has:
+                      pattern: $TARGET
+                      stopBy: end
+                    stopBy: end
+                - has:
+                    pattern: commonpath($$$)
+                    has:
+                      pattern: $TARGET
+                      stopBy: end
+                    stopBy: end
+            - all:
+              - has:
+                  any:
+                  - pattern: $AP = os.path.abspath($TARGET)
+                  - pattern: $AP = abspath($TARGET)
+                  stopBy: end
+              - any:
+                - has:
+                    pattern: os.path.commonpath($$$)
+                    has:
+                      pattern: $AP
+                      stopBy: end
+                    stopBy: end
+                - has:
+                    pattern: commonpath($$$)
+                    has:
+                      pattern: $AP
+                      stopBy: end
+                    stopBy: end
+            stopBy: end
+founderImpact: Attackers can read or overwrite arbitrary files on the host filesystem using ../ traversal segments.
+causalWhy: Constructing file paths from untrusted request parameters without per-input basename/secure_filename sanitization or target-bound resolve/realpath/abspath containment allows escaping the intended storage root.
+prescribedFix:
+  before: |
+    import os
+    def download_file(request):
+        file_path = os.path.join("/var/app/uploads", request.args["name"])
+        with open(file_path, "r", encoding="utf-8") as handle:
+            return handle.read()
+  after: |
+    from pathlib import Path
+    def download_file(request):
+        base_dir = Path("/var/app/uploads").resolve()
+        target = (base_dir / request.args["name"]).resolve()
+        if not target.is_relative_to(base_dir):
+            raise ValueError("Forbidden path")
+        with open(target, "r", encoding="utf-8") as handle:
+            return handle.read()
+guardrails:
+  prohibitedModifications:
+  - Do not weaken existing authentication or authorization checks around file endpoints.
+  scope: Matches request-derived filesystem reads lacking per-input basename/secure_filename sanitization or target-bound resolve/realpath/abspath containment.
+  verificationDirective: Verify traversal payloads like '../../etc/passwd' raise ValueError or HTTP 403.

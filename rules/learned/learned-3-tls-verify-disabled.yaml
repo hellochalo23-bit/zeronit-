@@ -1,0 +1,161 @@
+id: learned-tls-verify-disabled-python
+language: python
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- verify
+- _create_unverified_context
+matcher:
+  rule:
+    any:
+    - all:
+      - any:
+        - pattern: requests.get($$$ARGS)
+        - pattern: requests.post($$$ARGS)
+        - pattern: requests.put($$$ARGS)
+        - pattern: requests.delete($$$ARGS)
+        - pattern: requests.patch($$$ARGS)
+        - pattern: requests.head($$$ARGS)
+        - pattern: requests.request($$$ARGS)
+        - pattern: httpx.get($$$ARGS)
+        - pattern: httpx.post($$$ARGS)
+        - pattern: httpx.put($$$ARGS)
+        - pattern: httpx.delete($$$ARGS)
+        - pattern: httpx.patch($$$ARGS)
+        - pattern: httpx.request($$$ARGS)
+      - has:
+          kind: argument_list
+          field: arguments
+          has:
+            kind: keyword_argument
+            all:
+            - has:
+                field: name
+                regex: ^verify$
+            - has:
+                field: value
+                regex: ^False$
+            stopBy: neighbor
+          stopBy: neighbor
+    - pattern: ssl._create_unverified_context($$$ARGS)
+founderImpact: Disabling TLS certificate verification exposes API keys, auth tokens, and customer traffic to silent Man-in-the-Middle (MITM) interception.
+causalWhy: Passing verify=False directly to requests/httpx or using ssl._create_unverified_context() bypasses X.509 certificate chain and hostname validation.
+prescribedFix:
+  before: |
+    import requests
+    def fetch_billing(url: str):
+        return requests.get(url, verify=False, timeout=10)
+  after: |
+    import requests
+    def fetch_billing(url: str):
+        return requests.get(url, verify=True, timeout=10)
+guardrails:
+  prohibitedModifications:
+  - Do not hardcode expired CA certificates; use system trust store or an explicit CA bundle path.
+  scope: Matches requests/httpx calls with direct verify=False keyword arguments and ssl._create_unverified_context().
+  verificationDirective: Re-enable TLS verification and test against valid certificates or configured corporate CA bundles.
+---
+id: learned-tls-verify-disabled-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- rejectUnauthorized
+- NODE_TLS_REJECT_UNAUTHORIZED
+matcher:
+  rule:
+    any:
+    - kind: pair
+      all:
+      - has:
+          field: key
+          regex: ^rejectUnauthorized$
+      - has:
+          field: value
+          regex: ^false$
+    - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+    - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+founderImpact: Disabling TLS verification in Node.js exposes outbound HTTPS and database connections to Man-in-the-Middle credential theft.
+causalWhy: Setting rejectUnauthorized to false or NODE_TLS_REJECT_UNAUTHORIZED to '0' disables certificate chain and hostname validation across TLS sockets.
+prescribedFix:
+  before: |
+    import https from 'https';
+    export const agent = new https.Agent({ rejectUnauthorized: false });
+  after: |
+    import https from 'https';
+    export const agent = new https.Agent({ rejectUnauthorized: true });
+guardrails:
+  prohibitedModifications:
+  - Do not disable TLS verification globally via environment variables.
+  scope: "Matches rejectUnauthorized: false object properties and NODE_TLS_REJECT_UNAUTHORIZED = '0'."
+  verificationDirective: Set rejectUnauthorized to true and configure custom CA certificates via the ca option when needed.
+---
+id: learned-tls-verify-disabled-javascript
+language: javascript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- rejectUnauthorized
+- NODE_TLS_REJECT_UNAUTHORIZED
+matcher:
+  rule:
+    any:
+    - kind: pair
+      all:
+      - has:
+          field: key
+          regex: ^rejectUnauthorized$
+      - has:
+          field: value
+          regex: ^false$
+    - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+    - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+founderImpact: Disabling TLS verification in Node.js exposes outbound HTTPS and database connections to Man-in-the-Middle credential theft.
+causalWhy: Setting rejectUnauthorized to false or NODE_TLS_REJECT_UNAUTHORIZED to '0' disables certificate chain and hostname validation across TLS sockets.
+prescribedFix:
+  before: |
+    const https = require('https');
+    const agent = new https.Agent({ rejectUnauthorized: false });
+  after: |
+    const https = require('https');
+    const agent = new https.Agent({ rejectUnauthorized: true });
+guardrails:
+  prohibitedModifications:
+  - Do not disable TLS verification globally via environment variables.
+  scope: "Matches rejectUnauthorized: false object properties and NODE_TLS_REJECT_UNAUTHORIZED = '0' in JavaScript."
+  verificationDirective: Set rejectUnauthorized to true and configure custom CA certificates via the ca option when needed.
+---
+id: learned-tls-verify-disabled-tsx
+language: tsx
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- rejectUnauthorized
+- NODE_TLS_REJECT_UNAUTHORIZED
+matcher:
+  rule:
+    any:
+    - kind: pair
+      all:
+      - has:
+          field: key
+          regex: ^rejectUnauthorized$
+      - has:
+          field: value
+          regex: ^false$
+    - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+    - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+founderImpact: Disabling TLS verification in Node.js exposes outbound HTTPS and database connections to Man-in-the-Middle credential theft.
+causalWhy: Setting rejectUnauthorized to false or NODE_TLS_REJECT_UNAUTHORIZED to '0' disables certificate chain and hostname validation across TLS sockets.
+prescribedFix:
+  before: |
+    import https from 'https';
+    export const agent = new https.Agent({ rejectUnauthorized: false });
+  after: |
+    import https from 'https';
+    export const agent = new https.Agent({ rejectUnauthorized: true });
+guardrails:
+  prohibitedModifications:
+  - Do not disable TLS verification globally via environment variables.
+  scope: "Matches rejectUnauthorized: false object properties and NODE_TLS_REJECT_UNAUTHORIZED = '0' in TSX."
+  verificationDirective: Set rejectUnauthorized to true and configure custom CA certificates via the ca option when needed.

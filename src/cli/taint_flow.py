@@ -17,6 +17,7 @@ import re
 
 from .semantic_grounding import (
     STATUS_NON_SINK,
+    STATUS_UNRESOLVED,
     STATUS_VERIFIED_SINK,
     _build_js_env,
     _build_python_env,
@@ -87,12 +88,14 @@ def _rule_flow_family(rule_id: str) -> str:
     rid = (rule_id or '').strip().lower()
     if rid.startswith('frame-1-server-action-auth'):
         return 'AUTH_GUARD'
-    if rid.startswith('sec-1-sql-injection') or rid == 'flow-sqli-multi-hop':
+    if rid.startswith('sec-1-sql-injection') or rid.startswith('learned-orm-unsafe-raw') or rid == 'flow-sqli-multi-hop':
         return 'SQL_INJECTION'
     if rid.startswith('sec-2-ssrf-dynamic-url') or rid == 'flow-ssrf-multi-hop':
         return 'SSRF'
     if rid.startswith('sec-4-command-injection') or rid == 'flow-cmdi-multi-hop':
         return 'COMMAND_INJECTION'
+    if rid.startswith('learned-path-traversal') or rid == 'flow-path-traversal-multi-hop':
+        return 'PATH_TRAVERSAL'
     return 'GENERIC'
 
 
@@ -234,6 +237,20 @@ def _js_helper_guard_kind(
             return 'THROWING_GUARD'
         if (has_positive_pred_guard or has_positive_throw_guard) and has_return and not has_throw:
             return 'PREDICATE_GUARD'
+    elif family == 'PATH_TRAVERSAL':
+        has_resolve_prefix = bool(
+            re.search(r'\bpath\.(?:posix\.)?resolve\s*\(', body_low)
+            and re.search(r'\.startswith\s*\(', body_low)
+        )
+        has_relative_prefix = bool(
+            re.search(r'\bpath\.(?:posix\.)?relative\s*\(', body_low)
+            and re.search(r'\.startswith\s*\(', body_low)
+        )
+        if has_resolve_prefix or has_relative_prefix:
+            if has_throw:
+                return 'THROWING_GUARD'
+            if has_return:
+                return 'PREDICATE_GUARD'
 
     # Check 1-hop delegation to another imported/local guard helper
     env, _, _ = _build_js_env(target_rel, text, len(text.splitlines()) + 1, resolver, backend)
@@ -288,6 +305,19 @@ def _py_helper_guard_kind(
         ))
     elif family == 'AUTH_GUARD':
         has_check = bool(re.search(r'\b(?:session|user|admin|role|auth|permission)\b', seg_low))
+    elif family == 'PATH_TRAVERSAL':
+        has_check = bool(
+            (
+                '.resolve(' in seg_low
+                or 'os.path.realpath(' in seg_low
+                or 'os.path.abspath(' in seg_low
+            )
+            and (
+                '.is_relative_to(' in seg_low
+                or 'commonpath(' in seg_low
+                or '.startswith(' in seg_low
+            )
+        )
 
     if has_check:
         if _py_node_has_raise(fnode):
@@ -305,6 +335,7 @@ def _js_helper_interpolates_param(
     backend: DiskBackend | GitBackend,
     depth: int = 0,
     visited: set[tuple[str, str]] | None = None,
+    family: str = 'GENERIC',
 ) -> tuple[bool, list[str]]:
     """Return (True, trace_entries) if JS/TS helper returns interpolated/concatenated param without throwing guard."""
     seen = set() if visited is None else visited
@@ -323,39 +354,82 @@ def _js_helper_interpolates_param(
         return False, []
     pname = params[arg_index]
 
-    # If helper itself enforces a throwing allowlist/SSRF guard on pname, do NOT treat as unsafe builder
-    if _js_body_has_unswallowed_throw(body) and re.search(
-        r'\.(?:has|includes)\s*\(|\b(?:allowed|allowlist|ipaddress|isprivate)\b|\^\s*\[',
-        body,
-        re.IGNORECASE,
+    # If helper itself enforces a throwing allowlist/SSRF/containment guard on pname, do NOT treat as unsafe builder
+    if _js_body_has_unswallowed_throw(body) and (
+        re.search(
+            r'\.(?:has|includes)\s*\(|\b(?:allowed|allowlist|ipaddress|isprivate)\b|\^\s*\[',
+            body,
+            re.IGNORECASE,
+        )
+        or (
+            family == 'PATH_TRAVERSAL'
+            and re.search(r'\bpath\.(?:posix\.)?(?:resolve|relative)\s*\(', body)
+            and re.search(r'\.startsWith\s*\(', body)
+        )
     ):
         return False, []
 
-    # Check direct template literal interpolation or string concatenation involving pname
+    def _strip_js_basename_calls(expr: str) -> str:
+        """Remove `path.basename(...)` / `path.posix.basename(...)` invocations with balanced parens."""
+        out = expr
+        while True:
+            m_b = re.search(r'\bpath\.(?:posix\.)?basename\s*\(', out)
+            if not m_b:
+                return out
+            depth = 0
+            end_idx = len(out)
+            for idx in range(m_b.end() - 1, len(out)):
+                if out[idx] == '(':
+                    depth += 1
+                elif out[idx] == ')':
+                    depth -= 1
+                    if depth == 0:
+                        end_idx = idx + 1
+                        break
+            out = out[:m_b.start()] + out[end_idx:]
+
+    def _is_unsafe_path_op(expr: str, tv: str) -> bool:
+        if family != 'PATH_TRAVERSAL':
+            return False
+        stripped_expr = _strip_js_basename_calls(expr)
+        return bool(re.search(rf'\bpath\.(?:posix\.)?(?:join|resolve)\s*\([^;\n]*\b{re.escape(tv)}\b', stripped_expr))
+
+    # Check direct template literal interpolation, concatenation, or unsafe path.join/resolve involving pname
     tainted_vars = {pname}
+    built_vars: set[str] = set()
     for m_a in re.finditer(r'\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)', body):
         var_n, rhs = m_a.group(1), m_a.group(2)
-        if any(re.search(rf'\b{re.escape(tv)}\b', rhs) for tv in tainted_vars):
-            if not re.search(r'\b(?:Number|parseInt|parseFloat|BigInt)\s*\(', rhs):
-                tainted_vars.add(var_n)
+        rhs_check = _strip_js_basename_calls(rhs) if family == 'PATH_TRAVERSAL' else rhs
+        if any(re.search(rf'\b{re.escape(tv)}\b', rhs_check) for tv in tainted_vars):
+            if re.search(r'\b(?:Number|parseInt|parseFloat|BigInt)\s*\(', rhs_check):
+                continue
+            tainted_vars.add(var_n)
+            if (
+                '`' in rhs_check and '${' in rhs_check
+                or '+' in rhs_check
+                or any(_is_unsafe_path_op(rhs, tv) for tv in tainted_vars)
+            ):
+                built_vars.add(var_n)
 
     for m_ret in re.finditer(r'\breturn\s+([^;\n]+)', body):
         ret_expr = m_ret.group(1).strip()
         ret_line = start_line + body[:m_ret.start()].count('\n')
+        ret_check = _strip_js_basename_calls(ret_expr) if family == 'PATH_TRAVERSAL' else ret_expr
         if any(
-            re.search(rf'`[^`]*\$\{{[^}}]*\b{re.escape(tv)}\b[^}}]*\}}[^`]*`', ret_expr)
+            re.search(rf'`[^`]*\$\{{[^}}]*\b{re.escape(tv)}\b[^}}]*\}}[^`]*`', ret_check)
             for tv in tainted_vars
         ):
             return True, [f'{target_rel}:{ret_line} (template interpolation in {func_name})']
         if any(
-            re.search(rf'''(?:['"][^'"]*['"]\s*\+\s*[^;]*\b{re.escape(tv)}\b|\b{re.escape(tv)}\b[^;]*\+\s*['"])''', ret_expr)
+            re.search(rf'''(?:['"][^'"]*['"]\s*\+\s*[^;]*\b{re.escape(tv)}\b|\b{re.escape(tv)}\b[^;]*\+\s*['"])''', ret_check)
             for tv in tainted_vars
         ):
             return True, [f'{target_rel}:{ret_line} (string concatenation in {func_name})']
-        # Check if ret_expr is a tainted variable that was itself built via template/concat
-        if ret_expr in tainted_vars and ret_expr != pname:
-            if re.search(rf'\b{re.escape(ret_expr)}\s*=\s*(?:`[^`]*\$\{{|[^;\n]*\+)', body):
-                return True, [f'{target_rel}:{ret_line} (interpolated return in {func_name})']
+        if any(_is_unsafe_path_op(ret_expr, tv) for tv in tainted_vars):
+            return True, [f'{target_rel}:{ret_line} (path join/resolve without containment in {func_name})']
+        # Check if ret_expr is a tainted variable built via template/concat/path op
+        if ret_expr in built_vars:
+            return True, [f'{target_rel}:{ret_line} (built path/query return in {func_name})']
     return False, []
 
 
@@ -367,14 +441,17 @@ def _py_helper_interpolates_param(
     backend: DiskBackend | GitBackend,
     depth: int = 0,
     visited: set[tuple[str, str]] | None = None,
+    family: str = 'GENERIC',
 ) -> tuple[bool, list[str]]:
-    """Return (True, trace_entries) if Python helper returns f-string/concat/%/.format of param."""
+    """Return (True, trace_entries) if Python helper returns f-string/concat/%/.format/path-join of param."""
     seen = set() if visited is None else visited
     key = (target_rel.casefold(), func_name)
     if depth >= MAX_FLOW_HOPS or key in seen:
         return False, []
     text = backend.read_source(target_rel)
     if not text:
+        return False, []
+    if family == 'PATH_TRAVERSAL' and _py_helper_guard_kind(target_rel, func_name, 'PATH_TRAVERSAL', resolver, backend, depth, seen) == 'THROWING_GUARD':
         return False, []
     fnode = _extract_py_function_node(text, func_name)
     if fnode is None:
@@ -384,28 +461,37 @@ def _py_helper_interpolates_param(
         return False, []
     pname = args[arg_index].arg
 
+    include_path_ops = (family == 'PATH_TRAVERSAL')
     tainted = {pname}
     interpolated = set()
     for stmt in fnode.body:
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
             tgt = stmt.targets[0].id
-            if _py_expr_is_interpolated_with(stmt.value, tainted):
+            if family == 'PATH_TRAVERSAL' and _py_is_safe_path_expr(stmt.value):
+                continue
+            if _py_expr_is_interpolated_with(stmt.value, tainted, include_path_ops=include_path_ops):
                 tainted.add(tgt)
                 interpolated.add(tgt)
             elif _py_expr_uses_any(stmt.value, tainted) and not _py_is_safe_coercion(stmt.value):
                 tainted.add(tgt)
         elif isinstance(stmt, ast.Return) and stmt.value is not None:
-            if _py_expr_is_interpolated_with(stmt.value, tainted) or (
+            if family == 'PATH_TRAVERSAL' and _py_is_safe_path_expr(stmt.value):
+                continue
+            if _py_expr_is_interpolated_with(stmt.value, tainted, include_path_ops=include_path_ops) or (
                 isinstance(stmt.value, ast.Name) and stmt.value.id in interpolated
             ):
-                return True, [f'{target_rel}:{stmt.lineno} (string interpolation in {func_name})']
+                return True, [f'{target_rel}:{stmt.lineno} (path/string builder in {func_name})']
     return False, []
 
 
-def _py_expr_uses_any(node: ast.AST | None, names: set[str]) -> bool:
+def _py_expr_uses_any(node: ast.AST | None, names: set[str], *, skip_safe_path: bool = False) -> bool:
     if node is None:
         return False
-    return any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
+    if skip_safe_path and _py_is_safe_path_expr(node):
+        return False
+    if isinstance(node, ast.Name) and node.id in names:
+        return True
+    return any(_py_expr_uses_any(child, names, skip_safe_path=skip_safe_path) for child in ast.iter_child_nodes(node))
 
 
 def _py_is_safe_coercion(node: ast.AST | None) -> bool:
@@ -416,23 +502,57 @@ def _py_is_safe_coercion(node: ast.AST | None) -> bool:
     )
 
 
-def _py_expr_is_interpolated_with(node: ast.AST | None, tainted: set[str]) -> bool:
+def _py_is_safe_path_expr(node: ast.AST | None) -> bool:
+    """Return True if Python AST expression is os.path.basename / secure_filename / Path(...).name."""
+    if isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Attribute) and node.func.attr == 'basename':
+            return True
+        if isinstance(node.func, ast.Name) and node.func.id in {'basename', 'secure_filename'}:
+            return True
+    if isinstance(node, ast.Attribute) and node.attr == 'name' and isinstance(node.value, ast.Call):
+        return isinstance(node.value.func, ast.Name) and node.value.func.id == 'Path'
+    return False
+
+
+def _py_expr_is_interpolated_with(
+    node: ast.AST | None,
+    tainted: set[str],
+    *,
+    include_path_ops: bool = False,
+) -> bool:
     if node is None:
         return False
     if isinstance(node, ast.JoinedStr):
         return any(
-            isinstance(v, ast.FormattedValue) and _py_expr_uses_any(v.value, tainted)
+            isinstance(v, ast.FormattedValue) and _py_expr_uses_any(v.value, tainted, skip_safe_path=include_path_ops)
             for v in node.values
         )
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
-        return _py_expr_uses_any(node, tainted)
+        return _py_expr_uses_any(node, tainted, skip_safe_path=include_path_ops)
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == 'format'
-        and _py_expr_uses_any(node, tainted)
+        and _py_expr_uses_any(node, tainted, skip_safe_path=include_path_ops)
     ):
         return True
+    if include_path_ops:
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _py_expr_uses_any(node, tainted, skip_safe_path=True):
+            return True
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in {'join', 'abspath', 'normpath'}
+            and _py_expr_uses_any(node, tainted, skip_safe_path=True)
+        ):
+            return True
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == 'Path'
+            and _py_expr_uses_any(node, tainted, skip_safe_path=True)
+        ):
+            return True
     return False
 
 
@@ -706,15 +826,16 @@ def _analyze_js_match_flow(
             return FlowResult(FLOW_TAINTED_UNGUARDED, 'UNCHECKED_GUARD_RETURN: auth predicate return ignored', (f'{rel_path}:{sink_line} (unchecked auth predicate)',))
         return FlowResult(FLOW_UNRESOLVED, 'No provable pre-sink auth guard found', ())
 
-    # 2. SQL_INJECTION / COMMAND_INJECTION / SSRF
+    # 2. SQL_INJECTION / COMMAND_INJECTION / SSRF / PATH_TRAVERSAL
     sink_text = matched_text or (all_lines[sink_line - 1] if 1 <= sink_line <= len(all_lines) else '')
-    arg_vars = _js_extract_sink_arg_vars(sink_text)
+    arg_vars = _js_extract_sink_arg_vars(sink_text, family)
     if not arg_vars:
         return FlowResult(FLOW_UNRESOLVED, 'No dynamic argument identifiers extracted at sink', ())
 
-    # Check each dynamic variable for pre-sink guard / numeric coercion / allowlist / SSRF check
+    # Check each dynamic variable for pre-sink guard / coercion / allowlist / containment check
     safe_reasons: list[str] = []
     broken_reason: str | None = None
+    unresolved_reason: str | None = None
     for var in sorted(arg_vars):
         status, reason = _js_check_var_guarded(
             rel_path, var, sink_line, fn_start, fn_end, family, all_lines, masked_lines,
@@ -722,53 +843,68 @@ def _analyze_js_match_flow(
         )
         if status == FLOW_GUARDED_SAFE:
             safe_reasons.append(reason)
-        elif status == FLOW_TAINTED_UNGUARDED:
+        elif status == FLOW_TAINTED_UNGUARDED and broken_reason is None:
             broken_reason = reason
-            break
-        else:
-            return FlowResult(FLOW_UNRESOLVED, f'Argument {var} lacks provable pre-sink guard', ())
+        elif status == FLOW_UNRESOLVED and unresolved_reason is None:
+            unresolved_reason = f'Argument {var} lacks provable pre-sink guard'
 
     if broken_reason:
         return FlowResult(FLOW_TAINTED_UNGUARDED, broken_reason, (f'{rel_path}:{sink_line} ({broken_reason})',))
+    if unresolved_reason:
+        return FlowResult(FLOW_UNRESOLVED, unresolved_reason, ())
     if safe_reasons:
         return FlowResult(FLOW_GUARDED_SAFE, '; '.join(safe_reasons)[:120], (f'{rel_path}:{sink_line} (pre-sink guarded)',))
     return FlowResult(FLOW_UNRESOLVED, 'Argument flow unresolved', ())
 
 
-def _js_extract_sink_arg_vars(sink_text: str) -> set[str]:
-    """Extract dynamic identifier names passed inside a JS/TS sink call's first argument."""
+def _js_extract_sink_arg_vars(sink_text: str, family: str = 'GENERIC') -> set[str]:
+    """Extract dynamic identifier names passed inside a JS/TS sink call (and sendFile root option)."""
     m = re.search(r'\((.*)\)', sink_text, re.DOTALL)
     if not m:
         return set()
     args_str = m.group(1).strip()
-    # Take first top-level argument before comma
+    top_args: list[str] = []
     depth = 0
-    first_arg_chars: list[str] = []
+    cur: list[str] = []
     for ch in args_str:
         if ch in '([{':
             depth += 1
         elif ch in ')]}':
             depth = max(0, depth - 1)
         if ch == ',' and depth == 0:
-            break
-        first_arg_chars.append(ch)
-    first_arg = ''.join(first_arg_chars).strip()
-    if not first_arg:
+            top_args.append(''.join(cur).strip())
+            cur = []
+            continue
+        cur.append(ch)
+    if cur:
+        top_args.append(''.join(cur).strip())
+
+    target_exprs = [top_args[0]] if top_args and top_args[0] else []
+    if family == 'PATH_TRAVERSAL' and len(top_args) >= 2 and re.search(r'\bsendFile\s*\(', sink_text):
+        m_root = re.search(r'\broot\s*:\s*([^,}]+)', top_args[1])
+        if m_root and m_root.group(1).strip():
+            target_exprs.append(m_root.group(1).strip())
+        elif re.search(r'(?:\{|,)\s*root\s*(?:,|})', top_args[1]):
+            target_exprs.append('root')
+    if not target_exprs:
         return set()
 
+    skip_idents = {
+        'true', 'false', 'null', 'undefined', 'await', 'new', 'typeof',
+        'Number', 'parseInt', 'parseFloat', 'String', '__dirname', '__filename', 'path', 'process',
+    }
     vars_found: set[str] = set()
-    # Template literal interpolations `${expr}`
-    for tm in re.finditer(r'\$\{([^}]+)\}', first_arg):
-        for im in re.finditer(r'\b([A-Za-z_$][\w$]*)\b', tm.group(1)):
+    for expr in target_exprs:
+        for tm in re.finditer(r'\$\{([^}]+)\}', expr):
+            for im in re.finditer(r'\b([A-Za-z_$][\w$]*)\b', tm.group(1)):
+                ident = im.group(1)
+                if ident not in skip_idents:
+                    vars_found.add(ident)
+        no_str = _mask_js_strings_keep_lines(expr)
+        for im in re.finditer(r'\b([A-Za-z_$][\w$]*)\b', no_str):
             ident = im.group(1)
-            if ident not in {'true', 'false', 'null', 'undefined', 'Number', 'parseInt', 'parseFloat', 'String'}:
+            if ident not in skip_idents:
                 vars_found.add(ident)
-    # Remove quoted strings / template literals and look for remaining bare identifiers
-    no_str = _mask_js_strings_keep_lines(first_arg)
-    for im in re.finditer(r'\b([A-Za-z_$][\w$]*)\b', no_str):
-        ident = im.group(1)
-        if ident not in {'true', 'false', 'null', 'undefined', 'await', 'new', 'typeof', 'Number', 'parseInt', 'parseFloat', 'String'}:
-            vars_found.add(ident)
     return vars_found
 
 
@@ -787,6 +923,9 @@ def _js_eval_rhs_safe(
             return f'{var} coerced via numeric constructor'
         if re.match(r'^[A-Z][A-Z0-9_]*\s*\[', rhs_s):
             return f'{var} selected from constant allowlist map'
+    if family == 'PATH_TRAVERSAL':
+        if re.search(r'\bpath\.(?:posix\.)?basename\s*\(', rhs_s):
+            return f'{var} sanitized via path.basename'
     m_hcall = re.match(r'^(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(', rhs_s)
     if m_hcall:
         helper_name = m_hcall.group(1)
@@ -818,17 +957,27 @@ def _js_check_var_guarded(
     saw_unchecked = False
     saw_swallowed = False
     var_safe_reason: str | None = None
+    resolved_via_path_resolve = False
+    rel_check_vars: set[str] = set()
 
-    # Inline coercion on the sink line itself: e.g. `... ${Number(id)}`
+    # Inline coercion / basename on the sink line itself
     sink_raw = all_lines[sink_line - 1] if 1 <= sink_line <= len(all_lines) else ''
     if family in ('SQL_INJECTION', 'COMMAND_INJECTION') and re.search(
         rf'\b(?:Number|parseInt|parseFloat|BigInt)\s*\(\s*{re.escape(var)}\b',
         sink_raw,
     ):
         return FLOW_GUARDED_SAFE, f'Numeric coercion on {var}'
+    if family == 'PATH_TRAVERSAL' and re.search(
+        rf'\bpath\.(?:posix\.)?basename\s*\(\s*{re.escape(var)}\b',
+        sink_raw,
+    ):
+        return FLOW_GUARDED_SAFE, f'Basename sanitization on {var}'
 
     decl_re = re.compile(rf'\b(?:const|let|var)\s+{re.escape(var)}\s*(?::[^=;\n]+)?=\s*([^;\n]+)')
     reasgn_re = re.compile(rf'(?<![.\w$]){re.escape(var)}\s*(\+=|-=|\*=|(?<![=!<>])=(?![=>]))\s*([^;\n]+)')
+    rel_decl_re = re.compile(
+        rf'\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*path\.(?:posix\.)?relative\s*\([^,;\n]+,\s*{re.escape(var)}\s*\)'
+    )
 
     for ln_no in range(fn_start, fn_end + 1):
         raw_ln = all_lines[ln_no - 1] if ln_no - 1 < len(all_lines) else ''
@@ -841,25 +990,45 @@ def _js_check_var_guarded(
         if ln_no < sink_line:
             m_decl = decl_re.search(raw_ln)
             if m_decl:
-                rhs_safe = _js_eval_rhs_safe(var, m_decl.group(1), family, env, resolver, backend)
+                rhs = m_decl.group(1)
+                rhs_safe = _js_eval_rhs_safe(var, rhs, family, env, resolver, backend)
                 if rhs_safe and is_uncond and not is_cond_stmt and not in_swallowed:
                     var_safe_reason = rhs_safe
+                    resolved_via_path_resolve = False
                 else:
                     var_safe_reason = None
+                    resolved_via_path_resolve = (
+                        family == 'PATH_TRAVERSAL'
+                        and is_uncond and not is_cond_stmt and not in_swallowed
+                        and bool(re.search(r'\bpath\.(?:posix\.)?resolve\s*\(', rhs))
+                    )
+                rel_check_vars.clear()
             else:
                 m_re = reasgn_re.search(raw_ln)
                 if m_re:
                     op, rhs = m_re.group(1), m_re.group(2)
                     if op != '=':
                         var_safe_reason = None
+                        resolved_via_path_resolve = False
                     else:
                         rhs_safe = _js_eval_rhs_safe(var, rhs, family, env, resolver, backend)
                         if rhs_safe and is_uncond and not is_cond_stmt and not in_swallowed:
                             var_safe_reason = rhs_safe
+                            resolved_via_path_resolve = False
                         else:
                             var_safe_reason = None
+                            resolved_via_path_resolve = (
+                                family == 'PATH_TRAVERSAL'
+                                and is_uncond and not is_cond_stmt and not in_swallowed
+                                and bool(re.search(r'\bpath\.(?:posix\.)?resolve\s*\(', rhs))
+                            )
+                    rel_check_vars.clear()
+            if family == 'PATH_TRAVERSAL' and is_uncond and not is_cond_stmt and not in_swallowed:
+                m_rel = rel_decl_re.search(raw_ln)
+                if m_rel:
+                    rel_check_vars.add(m_rel.group(1))
 
-        # 2. Pre-sink unconditional inline allowlist / regex / SSRF guard on `var`
+        # 2. Pre-sink unconditional inline allowlist / regex / SSRF / path-containment guard on `var`
         if ln_no < sink_line and not in_swallowed and is_uncond:
             if family in ('SQL_INJECTION', 'COMMAND_INJECTION'):
                 if re.search(rf'\bif\s*\(\s*![A-Za-z_$][\w$]*\.(?:has|includes)\s*\(\s*{re.escape(var)}\s*\)', b_ln):
@@ -868,13 +1037,30 @@ def _js_check_var_guarded(
                 if re.search(rf'\bif\s*\(\s*!/\^[^/\n]+\$/[a-z]*\.test\s*\(\s*{re.escape(var)}\s*\)', raw_ln):
                     if _js_block_exits_early(masked_lines, ln_no - 1):
                         var_safe_reason = f'Anchored regex guard on {var} before sink'
-            if family == 'SSRF':
+            elif family == 'SSRF':
                 if re.search(r'\b(?:ALLOWED_HOSTS|isPrivate|isLoopback)\b', b_ln) and _js_block_exits_early(masked_lines, ln_no - 1):
                     var_safe_reason = f'SSRF host/IP guard on {var} before sink'
+            elif family == 'PATH_TRAVERSAL':
+                if resolved_via_path_resolve and re.search(
+                    rf'\bif\s*\([^)]*!\s*{re.escape(var)}\.startsWith\s*\(', b_ln
+                ) and _js_block_exits_early(masked_lines, ln_no - 1):
+                    var_safe_reason = f'Canonical path.resolve + startsWith guard on {var} before sink'
+                elif any(
+                    re.search(rf'\bif\s*\([^)]*\b{re.escape(rv)}\.startsWith\s*\(', b_ln)
+                    for rv in rel_check_vars
+                ) and _js_block_exits_early(masked_lines, ln_no - 1):
+                    var_safe_reason = f'path.relative containment guard on {var} before sink'
+                elif re.search(
+                    rf'\bif\s*\([^)]*\bpath\.(?:posix\.)?relative\s*\([^,)]+,\s*{re.escape(var)}\s*\)\.startsWith\s*\(',
+                    b_ln,
+                ) and _js_block_exits_early(masked_lines, ln_no - 1):
+                    var_safe_reason = f'Inline path.relative containment guard on {var} before sink'
 
-        # 3. Guard helper call taking `var`
-        for m_call in re.finditer(rf'\b([A-Za-z_$][\w$]*)\s*\(\s*{re.escape(var)}\b', b_ln):
-            callee = m_call.group(1)
+        # 3. Guard helper call taking `var` in any argument position
+        for m_call in re.finditer(r'\b([A-Za-z_$][\w$]*)\s*\(([^()\n]*)\)', b_ln):
+            callee, call_args = m_call.group(1), m_call.group(2)
+            if not re.search(rf'\b{re.escape(var)}\b', call_args):
+                continue
             origin = env.get(callee)
             if not (origin and origin.kind == 'local' and origin.symbol):
                 continue
@@ -939,6 +1125,7 @@ def _analyze_py_match_flow(
     expected_methods |= {
         'execute', 'executemany', 'get', 'post', 'request', 'urlopen',
         'system', 'run', 'call', 'Popen', 'check_output', 'check_call',
+        'open', 'send_file', 'read_text', 'read_bytes', 'write_text', 'write_bytes',
     }
     sink_call: ast.Call | None = None
     best_score: tuple[int, int, int, int, int, int] | None = None
@@ -960,10 +1147,24 @@ def _analyze_py_match_flow(
                 if best_score is None or score > best_score:
                     best_score = score
                     sink_call = node
-    if sink_call is None or not sink_call.args:
+    if sink_call is None:
         return FlowResult(FLOW_UNRESOLVED, 'Sink call arguments not found', ())
 
-    first_arg = sink_call.args[0]
+    first_arg: ast.expr | None = sink_call.args[0] if sink_call.args else None
+    if (
+        first_arg is None
+        and isinstance(sink_call.func, ast.Attribute)
+        and sink_call.func.attr in {'read_text', 'read_bytes', 'write_text', 'write_bytes'}
+        and isinstance(sink_call.func.value, ast.Call)
+        and sink_call.func.value.args
+    ):
+        first_arg = sink_call.func.value.args[0]
+    if first_arg is None:
+        return FlowResult(FLOW_UNRESOLVED, 'Sink call arguments not found', ())
+
+    if family == 'PATH_TRAVERSAL' and _py_is_safe_path_expr(first_arg):
+        return FlowResult(FLOW_GUARDED_SAFE, 'Path argument sanitized via basename/secure_filename', (f'{rel_path}:{sink_line} (basename guard)',))
+
     # Collect dynamic variable names in first_arg
     arg_vars: set[str] = set()
     if isinstance(first_arg, ast.Name):
@@ -971,7 +1172,7 @@ def _analyze_py_match_flow(
     elif isinstance(first_arg, ast.JoinedStr):
         for v in first_arg.values:
             if isinstance(v, ast.FormattedValue):
-                if _py_is_safe_coercion(v.value):
+                if _py_is_safe_coercion(v.value) or (family == 'PATH_TRAVERSAL' and _py_is_safe_path_expr(v.value)):
                     continue
                 for n in ast.walk(v.value):
                     if isinstance(n, ast.Name):
@@ -989,17 +1190,23 @@ def _analyze_py_match_flow(
 
     # Check each variable against statements in scope
     safe_reasons: list[str] = []
+    broken_reason: str | None = None
+    unresolved_reason: str | None = None
     for var in sorted(arg_vars):
         status, reason = _py_check_var_guarded(
             rel_path, var, sink_line, family, scope, swallowed_ranges, env, resolver, backend,
         )
         if status == FLOW_GUARDED_SAFE:
             safe_reasons.append(reason)
-        elif status == FLOW_TAINTED_UNGUARDED:
-            return FlowResult(FLOW_TAINTED_UNGUARDED, reason, (f'{rel_path}:{sink_line} ({reason})',))
-        else:
-            return FlowResult(FLOW_UNRESOLVED, f'Python argument {var} lacks provable pre-sink guard', ())
+        elif status == FLOW_TAINTED_UNGUARDED and broken_reason is None:
+            broken_reason = reason
+        elif status == FLOW_UNRESOLVED and unresolved_reason is None:
+            unresolved_reason = f'Python argument {var} lacks provable pre-sink guard'
 
+    if broken_reason:
+        return FlowResult(FLOW_TAINTED_UNGUARDED, broken_reason, (f'{rel_path}:{sink_line} ({broken_reason})',))
+    if unresolved_reason:
+        return FlowResult(FLOW_UNRESOLVED, unresolved_reason, ())
     if safe_reasons:
         return FlowResult(FLOW_GUARDED_SAFE, '; '.join(safe_reasons)[:120], (f'{rel_path}:{sink_line} (pre-sink guarded)',))
     return FlowResult(FLOW_UNRESOLVED, 'Python flow unresolved', ())
@@ -1018,6 +1225,8 @@ def _py_eval_rhs_safe(
     if family in ('SQL_INJECTION', 'COMMAND_INJECTION') and isinstance(value, ast.Subscript):
         if isinstance(value.value, ast.Name) and value.value.id.isupper():
             return f'{var} mapped via constant allowlist {value.value.id}'
+    if family == 'PATH_TRAVERSAL' and _py_is_safe_path_expr(value):
+        return f'{var} sanitized via basename/secure_filename'
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
         hname = value.func.id
         origin = env.get(hname)
@@ -1086,6 +1295,17 @@ def _py_check_var_guarded(
     saw_unchecked = False
     saw_swallowed = False
     var_safe_reason: str | None = None
+    var_is_canonical = False
+
+    def _is_py_canonical_call(expr: ast.AST) -> bool:
+        return any(
+            isinstance(n, ast.Call)
+            and (
+                (isinstance(n.func, ast.Attribute) and n.func.attr in {'resolve', 'realpath', 'abspath'})
+                or (isinstance(n.func, ast.Name) and n.func.id in {'realpath', 'abspath'})
+            )
+            for n in ast.walk(expr)
+        )
 
     body = list(getattr(scope, 'body', ()))
 
@@ -1098,12 +1318,15 @@ def _py_check_var_guarded(
         # Assignment / AnnAssign / AugAssign to `var`
         if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == var for t in stmt.targets):
             var_safe_reason = _py_eval_rhs_safe(var, stmt.value, family, env, resolver, backend)
+            var_is_canonical = (family == 'PATH_TRAVERSAL' and var_safe_reason is None and _is_py_canonical_call(stmt.value))
             continue
         if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.target.id == var and stmt.value is not None:
             var_safe_reason = _py_eval_rhs_safe(var, stmt.value, family, env, resolver, backend)
+            var_is_canonical = (family == 'PATH_TRAVERSAL' and var_safe_reason is None and _is_py_canonical_call(stmt.value))
             continue
         if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name) and stmt.target.id == var:
             var_safe_reason = None
+            var_is_canonical = False
             continue
 
         # Conditional/loop block: check top-level `if <abort>: raise/return`, and also check for branch re-taint
@@ -1140,6 +1363,19 @@ def _py_check_var_guarded(
                     for n in ast.walk(test)
                 ):
                     var_safe_reason = 'SSRF ipaddress guard before sink'
+                    matched_guard = True
+                elif family == 'PATH_TRAVERSAL' and _py_expr_uses_any(test, {var}) and (
+                    any(isinstance(n, ast.Attribute) and n.attr == 'is_relative_to' for n in ast.walk(test))
+                    or (
+                        (var_is_canonical or _is_py_canonical_call(test))
+                        and any(
+                            (isinstance(n, ast.Attribute) and n.attr in {'commonpath', 'startswith'})
+                            or (isinstance(n, ast.Name) and n.id == 'commonpath')
+                            for n in ast.walk(test)
+                        )
+                    )
+                ):
+                    var_safe_reason = f'Path containment check on {var} before sink'
                     matched_guard = True
                 # `if not is_allowed_url(var): raise/return`
                 elif (
@@ -1261,6 +1497,12 @@ def _scan_js_multi_hop_file(
          re.compile(r'\b(?:(axios|http|https)\s*\.\s*(get|post|request)|(fetch))\s*\(\s*([A-Za-z_$][\w$]*)\s*(?:,|\))')),
         ('flow-cmdi-multi-hop', 'sec-4-command-injection-javascript',
          re.compile(r'\b(?:([A-Za-z_$][\w$.]*)\s*\.\s*(exec|execSync)|(exec|execSync))\s*\(\s*([A-Za-z_$][\w$]*)\s*(?:,|\))')),
+        ('flow-path-traversal-multi-hop', 'learned-path-traversal-typescript',
+         re.compile(r'\b([A-Za-z_$][\w$.]*)\s*\.\s*(readFile|readFileSync|writeFile|writeFileSync|sendFile)\s*\(\s*([A-Za-z_$][\w$]*)\s*(?:,|\))')),
+        ('flow-path-traversal-multi-hop', 'learned-path-traversal-typescript',
+         re.compile(r'\b(res)\s*\.\s*(sendFile)\s*\([^;\n]+,\s*\{\s*(?:root\s*:\s*([A-Za-z_$][\w$]*)|(root))\s*[,}]')),
+        ('flow-path-traversal-multi-hop', 'learned-path-traversal-typescript',
+         re.compile(r'(?<!\.)\b(readFile|readFileSync|writeFile|writeFileSync)\s*\(\s*([A-Za-z_$][\w$]*)\s*(?:,|\))')),
     )
 
     for ln_no, raw_ln in enumerate(all_lines, start=1):
@@ -1273,25 +1515,37 @@ def _scan_js_multi_hop_file(
             m = pat.search(b_ln)
             if not m:
                 continue
-            arg_var = m.groups()[-1]
+            arg_var = next((g for g in reversed(m.groups()) if g), '')
+            if not arg_var:
+                continue
+            family = _rule_flow_family(flow_rule)
+            fn_start, fn_end, fn_params = _js_enclosing_function_lines(scrubbed, ln_no)
+            env, _, _ = _build_js_env(rel_path, text, ln_no, resolver, backend)
+
             # Ground receiver first: NEVER emit on NON_SINK_RECEIVER or unverified custom objects
             gr = resolve_match_grounding(rel_path, ln_no, ground_rule, raw_ln.strip(), backend, source_text=text, resolver=resolver)
-            if gr.grounding_status != STATUS_VERIFIED_SINK:
+            is_express_res = (
+                family == 'PATH_TRAVERSAL'
+                and m.group(1) == 'res'
+                and 'sendFile' in m.group(0)
+                and gr.grounding_status == STATUS_UNRESOLVED
+                and ('req' in fn_params or any(o.module == 'express' for o in env.values()))
+            )
+            if gr.grounding_status != STATUS_VERIFIED_SINK and not is_express_res:
                 continue
 
             # Trace `arg_var` backwards inside enclosing function
-            fn_start, fn_end, fn_params = _js_enclosing_function_lines(scrubbed, ln_no)
-            env, _, _ = _build_js_env(rel_path, text, ln_no, resolver, backend)
             trace = _trace_js_var_to_tainted_builder(
-                rel_path, arg_var, ln_no, fn_start, fn_params, all_lines, env, resolver, backend,
+                rel_path, arg_var, ln_no, fn_start, fn_params, all_lines, env, resolver, backend, family=family,
             )
             if not trace:
                 continue
             # Ensure no valid pre-sink guard neutralizes `arg_var`
-            flow_check = _analyze_js_match_flow(rel_path, ln_no, _rule_flow_family(flow_rule), raw_ln.strip(), text, resolver, backend)
+            flow_check = _analyze_js_match_flow(rel_path, ln_no, family, raw_ln.strip(), text, resolver, backend)
             if flow_check.flow_status == FLOW_GUARDED_SAFE:
                 continue
 
+            origin_label = gr.receiver_origin or ('express:Response' if is_express_res else 'sink')
             full_trace = [*trace, f'{rel_path}:{ln_no} ({raw_ln.strip()[:60]})']
             leads.append({
                 'ruleId': flow_rule,
@@ -1299,15 +1553,15 @@ def _scan_js_multi_hop_file(
                 'file': rel_path,
                 'line': ln_no,
                 'matched_text': re.sub(r'\s+', ' ', raw_ln.strip())[:240],
-                'rule_summary': f'Multi-hop untrusted input reaches verified sink via helper ({gr.receiver_origin})',
-                'grounding_status': STATUS_VERIFIED_SINK,
-                'receiver_origin': gr.receiver_origin[:80],
+                'rule_summary': f'Multi-hop untrusted input reaches verified sink via helper ({origin_label})',
+                'grounding_status': STATUS_VERIFIED_SINK if gr.grounding_status == STATUS_VERIFIED_SINK else STATUS_UNRESOLVED,
+                'receiver_origin': origin_label[:80],
                 'flow_status': FLOW_TAINTED_UNGUARDED,
                 'flow_trace': full_trace[:6],
                 'match': {
                     'range': {'start': {'line': ln_no - 1}, 'end': {'line': ln_no - 1}},
                     'text': raw_ln.strip()[:240],
-                    'message': f'Multi-hop tainted argument reaches {gr.receiver_origin}',
+                    'message': f'Multi-hop tainted argument reaches {origin_label}',
                 },
             })
             existing_coords.add((rel_path.casefold(), ln_no))
@@ -1325,6 +1579,8 @@ def _trace_js_var_to_tainted_builder(
     env: dict,
     resolver: AliasResolver,
     backend: DiskBackend | GitBackend,
+    *,
+    family: str = 'GENERIC',
 ) -> list[str] | None:
     """Trace `target_var` backwards through local vars & 1-2 hop builders to an untrusted source."""
     assigns: dict[str, tuple[int, str]] = {}
@@ -1336,7 +1592,14 @@ def _trace_js_var_to_tainted_builder(
     def _is_untrusted(expr: str, hops: int = 0) -> tuple[bool, str | None]:
         if hops > MAX_LOCAL_HOPS:
             return False, None
-        m_src = _UNTRUSTED_JS_RE.search(expr)
+        clean_expr = expr
+        if family == 'PATH_TRAVERSAL':
+            if re.search(r'\bpath\.(?:posix\.)?basename\s*\(', expr.strip()) and not re.search(
+                r'\bpath\.(?:posix\.)?(?:join|resolve)\s*\(', expr
+            ):
+                return False, None
+            clean_expr = re.sub(r'\bpath\.(?:posix\.)?basename\s*\([^()]*\)', '', expr)
+        m_src = _UNTRUSTED_JS_RE.search(clean_expr)
         if m_src:
             return True, m_src.group(0)
         ident_m = re.match(r'^([A-Za-z_$][\w$]*)$', expr.strip())
@@ -1347,8 +1610,17 @@ def _trace_js_var_to_tainted_builder(
                 ok, desc = _is_untrusted(a_rhs, hops + 1)
                 if ok:
                     return True, f'{rel_path}:{a_ln} ({desc})'
-            if name in fn_params:
+            if family != 'PATH_TRAVERSAL' and name in fn_params:
                 return True, f'{rel_path}:{fn_start} (param {name})'
+        # For `path.join('/dir', rawVar)` trace identifier args
+        if family == 'PATH_TRAVERSAL':
+            for im in re.finditer(r'\b([A-Za-z_$][\w$]*)\b', clean_expr):
+                nm = im.group(1)
+                if nm in assigns:
+                    a_ln, a_rhs = assigns[nm]
+                    ok, desc = _is_untrusted(a_rhs, hops + 1)
+                    if ok:
+                        return True, f'{rel_path}:{a_ln} ({desc})'
         return False, None
 
     cur = target_var
@@ -1356,6 +1628,8 @@ def _trace_js_var_to_tainted_builder(
         if cur not in assigns:
             return None
         a_ln, rhs = assigns[cur]
+        if family == 'PATH_TRAVERSAL' and re.search(r'^\s*path\.(?:posix\.)?basename\s*\(', rhs):
+            return None
         # Helper call: `const q = buildSearchSql(req.query.name)`
         m_call = re.match(r'^(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(([^)\n]*)\)', rhs)
         if m_call:
@@ -1368,7 +1642,7 @@ def _trace_js_var_to_tainted_builder(
                     if not tainted:
                         continue
                     interp, helper_trace = _js_helper_interpolates_param(
-                        origin.module, origin.symbol, idx, resolver, backend,
+                        origin.module, origin.symbol, idx, resolver, backend, family=family,
                     )
                     if interp:
                         src_entry = src_desc if (src_desc and ':' in src_desc) else f'{rel_path}:{a_ln} ({src_desc})'
@@ -1382,6 +1656,23 @@ def _trace_js_var_to_tainted_builder(
                 if tainted:
                     return [f'{rel_path}:{a_ln} ({src_desc})', f'{rel_path}:{a_ln} (template interpolation)']
             return None
+
+        # Local path.join / path.resolve / string concatenation for PATH_TRAVERSAL
+        if family == 'PATH_TRAVERSAL' and (
+            re.search(r'\bpath\.(?:posix\.)?(?:join|resolve)\s*\(', rhs)
+            or '+' in rhs
+        ):
+            tainted, src_desc = _is_untrusted(rhs)
+            if tainted:
+                return [f'{rel_path}:{a_ln} ({src_desc})', f'{rel_path}:{a_ln} (unvalidated path builder)']
+            return None
+
+        # Multi-hop request input alias (e.g. `const raw = req.query.dir; const dir = raw; res.sendFile(..., { root: dir })`)
+        if family == 'PATH_TRAVERSAL':
+            tainted, src_desc = _is_untrusted(rhs)
+            if tainted:
+                src_entry = src_desc if (src_desc and ':' in src_desc) else f'{rel_path}:{a_ln} ({src_desc})'
+                return [src_entry, f'{rel_path}:{a_ln} (tainted assignment to {cur})']
 
         # Simple variable alias
         m_alias = re.match(r'^([A-Za-z_$][\w$]*)$', rhs)
@@ -1409,36 +1700,53 @@ def _scan_py_multi_hop_file(
     for node in ast.walk(tree):
         if len(leads) >= MAX_TAINT_LEADS_PER_FILE:
             break
-        if not isinstance(node, ast.Call) or not node.args:
+        if not isinstance(node, ast.Call):
             continue
         sink_line = getattr(node, 'lineno', 0)
         if not sink_line or (rel_path.casefold(), sink_line) in existing_coords:
             continue
-        arg0 = node.args[0]
-        if not isinstance(arg0, ast.Name):
-            continue  # Direct f-strings/concat are already caught by YAML rules
 
         flow_rule: str | None = None
         ground_rule: str | None = None
-        if isinstance(node.func, ast.Attribute):
-            attr = node.func.attr
-            if attr in {'execute', 'executemany'}:
-                flow_rule, ground_rule = 'flow-sqli-multi-hop', 'sec-1-sql-injection-python'
-            elif attr in {'get', 'post', 'request', 'urlopen'}:
-                flow_rule, ground_rule = 'flow-ssrf-multi-hop', 'sec-2-ssrf-dynamic-url-python'
-            elif attr in {'system'}:
-                flow_rule, ground_rule = 'flow-cmdi-multi-hop', 'sec-4-command-injection-python'
-            elif attr in {'run', 'call', 'Popen', 'check_output', 'check_call'}:
-                has_shell_true = any(
-                    kw.arg == 'shell' and isinstance(kw.value, ast.Constant) and kw.value.value is True
-                    for kw in node.keywords
-                )
-                if has_shell_true:
-                    flow_rule, ground_rule = 'flow-cmdi-multi-hop', 'sec-4-command-injection-python'
-        elif isinstance(node.func, ast.Name) and node.func.id == 'urlopen':
-            flow_rule, ground_rule = 'flow-ssrf-multi-hop', 'sec-2-ssrf-dynamic-url-python'
+        target_var: str | None = None
 
-        if not flow_rule or not ground_rule:
+        if node.args and isinstance(node.args[0], ast.Name):
+            target_var = node.args[0].id
+            if isinstance(node.func, ast.Attribute):
+                attr = node.func.attr
+                if attr in {'execute', 'executemany'}:
+                    flow_rule, ground_rule = 'flow-sqli-multi-hop', 'sec-1-sql-injection-python'
+                elif attr in {'get', 'post', 'request', 'urlopen'}:
+                    flow_rule, ground_rule = 'flow-ssrf-multi-hop', 'sec-2-ssrf-dynamic-url-python'
+                elif attr in {'system'}:
+                    flow_rule, ground_rule = 'flow-cmdi-multi-hop', 'sec-4-command-injection-python'
+                elif attr in {'run', 'call', 'Popen', 'check_output', 'check_call'}:
+                    has_shell_true = any(
+                        kw.arg == 'shell' and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                        for kw in node.keywords
+                    )
+                    if has_shell_true:
+                        flow_rule, ground_rule = 'flow-cmdi-multi-hop', 'sec-4-command-injection-python'
+                elif attr == 'send_file':
+                    flow_rule, ground_rule = 'flow-path-traversal-multi-hop', 'learned-path-traversal-python'
+            elif isinstance(node.func, ast.Name):
+                if node.func.id == 'urlopen':
+                    flow_rule, ground_rule = 'flow-ssrf-multi-hop', 'sec-2-ssrf-dynamic-url-python'
+                elif node.func.id in {'open', 'send_file'}:
+                    flow_rule, ground_rule = 'flow-path-traversal-multi-hop', 'learned-path-traversal-python'
+        elif (
+            isinstance(node.func, ast.Attribute)
+            and node.func.attr in {'read_text', 'read_bytes', 'write_text', 'write_bytes'}
+            and isinstance(node.func.value, ast.Call)
+            and isinstance(node.func.value.func, ast.Name)
+            and node.func.value.func.id == 'Path'
+            and node.func.value.args
+            and isinstance(node.func.value.args[0], ast.Name)
+        ):
+            target_var = node.func.value.args[0].id
+            flow_rule, ground_rule = 'flow-path-traversal-multi-hop', 'learned-path-traversal-python'
+
+        if not flow_rule or not ground_rule or not target_var:
             continue
 
         raw_ln = lines[sink_line - 1].strip() if 1 <= sink_line <= len(lines) else ''
@@ -1446,14 +1754,15 @@ def _scan_py_multi_hop_file(
         if gr.grounding_status != STATUS_VERIFIED_SINK:
             continue
 
+        family = _rule_flow_family(flow_rule)
         _, env, _, _ = _build_python_env(rel_path, text, sink_line, resolver, backend)
         chain = _py_find_enclosing_nodes(tree, sink_line)
         scope = chain[-1]
-        trace = _trace_py_var_to_tainted_builder(rel_path, arg0.id, sink_line, scope, env, resolver, backend)
+        trace = _trace_py_var_to_tainted_builder(rel_path, target_var, sink_line, scope, env, resolver, backend, family=family)
         if not trace:
             continue
 
-        flow_check = _analyze_py_match_flow(rel_path, sink_line, ground_rule, _rule_flow_family(flow_rule), raw_ln, text, resolver, backend)
+        flow_check = _analyze_py_match_flow(rel_path, sink_line, ground_rule, family, raw_ln, text, resolver, backend)
         if flow_check.flow_status == FLOW_GUARDED_SAFE:
             continue
 
@@ -1487,6 +1796,8 @@ def _trace_py_var_to_tainted_builder(
     env: dict,
     resolver: AliasResolver,
     backend: DiskBackend | GitBackend,
+    *,
+    family: str = 'GENERIC',
 ) -> list[str] | None:
     assigns: dict[str, tuple[int, ast.AST]] = {}
     for stmt in getattr(scope, 'body', ()):
@@ -1502,28 +1813,51 @@ def _trace_py_var_to_tainted_builder(
     if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
         scope_params = {a.arg for a in [*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs]}
 
+    def _find_direct_request_source(expr: ast.AST) -> str | None:
+        if family == 'PATH_TRAVERSAL' and _py_is_safe_path_expr(expr):
+            return None
+        if isinstance(expr, ast.Attribute) and expr.attr in _UNTRUSTED_PY_ATTRS:
+            if isinstance(expr.value, ast.Name) and expr.value.id in _UNTRUSTED_PY_BASES:
+                return f'{expr.value.id}.{expr.attr}'
+        for child in ast.iter_child_nodes(expr):
+            hit = _find_direct_request_source(child)
+            if hit:
+                return hit
+        return None
+
     def _is_untrusted_py(expr: ast.AST, hops: int = 0) -> tuple[bool, str | None]:
         if hops > MAX_LOCAL_HOPS:
             return False, None
-        for n in ast.walk(expr):
-            if isinstance(n, ast.Attribute) and n.attr in _UNTRUSTED_PY_ATTRS:
-                if isinstance(n.value, ast.Name) and n.value.id in _UNTRUSTED_PY_BASES:
-                    return True, f'{n.value.id}.{n.attr}'
+        if family == 'PATH_TRAVERSAL' and _py_is_safe_path_expr(expr):
+            return False, None
+        direct_src = _find_direct_request_source(expr)
+        if direct_src:
+            return True, direct_src
         if isinstance(expr, ast.Name):
             if expr.id in assigns:
                 a_ln, a_val = assigns[expr.id]
                 ok, desc = _is_untrusted_py(a_val, hops + 1)
                 if ok:
                     return True, f'{rel_path}:{a_ln} ({desc})'
-            if expr.id in scope_params:
+            if family != 'PATH_TRAVERSAL' and expr.id in scope_params:
                 return True, f'{rel_path}:{getattr(scope, "lineno", 1)} (param {expr.id})'
+        if family == 'PATH_TRAVERSAL':
+            for n in ast.walk(expr):
+                if isinstance(n, ast.Name) and n.id in assigns:
+                    a_ln, a_val = assigns[n.id]
+                    ok, desc = _is_untrusted_py(a_val, hops + 1)
+                    if ok:
+                        return True, f'{rel_path}:{a_ln} ({desc})'
         return False, None
 
     cur = target_var
+    include_path_ops = (family == 'PATH_TRAVERSAL')
     for _ in range(MAX_LOCAL_HOPS):
         if cur not in assigns:
             return None
         a_ln, val = assigns[cur]
+        if family == 'PATH_TRAVERSAL' and _py_is_safe_path_expr(val):
+            return None
         if isinstance(val, ast.Call) and isinstance(val.func, ast.Name):
             callee = val.func.id
             origin = env.get(callee)
@@ -1533,17 +1867,26 @@ def _trace_py_var_to_tainted_builder(
                     if not tainted:
                         continue
                     interp, helper_trace = _py_helper_interpolates_param(
-                        origin.module, origin.symbol, idx, resolver, backend,
+                        origin.module, origin.symbol, idx, resolver, backend, family=family,
                     )
                     if interp:
                         src_entry = src_desc if (src_desc and ':' in src_desc) else f'{rel_path}:{a_ln} ({src_desc})'
                         return [src_entry, *helper_trace]
             return None
-        if _py_expr_is_interpolated_with(val, {n.id for n in ast.walk(val) if isinstance(n, ast.Name)}):
+        if _py_expr_is_interpolated_with(
+            val,
+            {n.id for n in ast.walk(val) if isinstance(n, ast.Name)},
+            include_path_ops=include_path_ops,
+        ):
             tainted, src_desc = _is_untrusted_py(val)
             if tainted:
-                return [f'{rel_path}:{a_ln} ({src_desc})', f'{rel_path}:{a_ln} (string interpolation)']
+                return [f'{rel_path}:{a_ln} ({src_desc})', f'{rel_path}:{a_ln} (path/string builder)']
             return None
+        if family == 'PATH_TRAVERSAL':
+            tainted, src_desc = _is_untrusted_py(val)
+            if tainted:
+                src_entry = src_desc if (src_desc and ':' in src_desc) else f'{rel_path}:{a_ln} ({src_desc})'
+                return [src_entry, f'{rel_path}:{a_ln} (tainted assignment to {cur})']
         if isinstance(val, ast.Name):
             cur = val.id
             continue

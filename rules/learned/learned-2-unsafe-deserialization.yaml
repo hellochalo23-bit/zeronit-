@@ -1,0 +1,202 @@
+id: learned-unsafe-deserialization-python
+language: python
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- yaml
+- pickle
+matcher:
+  rule:
+    any:
+    - all:
+      - any:
+        - pattern: yaml.load($$$ARGS)
+        - pattern: yaml.load_all($$$ARGS)
+      - not:
+          any:
+          - has:
+              kind: argument_list
+              field: arguments
+              has:
+                kind: keyword_argument
+                all:
+                - has:
+                    field: name
+                    regex: ^Loader$
+                - has:
+                    field: value
+                    regex: (?i)^(?:yaml\.)?(?:c?safe_?loader)$
+                stopBy: neighbor
+              stopBy: neighbor
+          - all:
+            - any:
+              - pattern: yaml.load($DATA, $LOADER)
+              - pattern: yaml.load_all($DATA, $LOADER)
+            - has:
+                kind: argument_list
+                field: arguments
+                has:
+                  all:
+                  - pattern: $LOADER
+                  - regex: (?i)^(?:yaml\.)?(?:c?safe_?loader)$
+                  stopBy: neighbor
+                stopBy: neighbor
+    - pattern: pickle.loads($$$ARGS)
+    - pattern: pickle.load($$$ARGS)
+founderImpact: Attackers supplying crafted YAML or pickle payloads gain immediate Remote Code Execution (RCE) on backend servers.
+causalWhy: yaml.load/yaml.load_all without SafeLoader/CSafeLoader and pickle.load(s) instantiate arbitrary Python objects and execute embedded __reduce__ callables during deserialization.
+prescribedFix:
+  before: |
+    import yaml
+    def parse_config(raw_payload: str):
+        return yaml.load(raw_payload)
+  after: |
+    import yaml
+    def parse_config(raw_payload: str):
+        return yaml.safe_load(raw_payload)
+guardrails:
+  prohibitedModifications:
+  - Do not replace trusted internal binary formats without migrating producers and consumers together.
+  scope: Matches yaml.load/yaml.load_all without anchored SafeLoader/CSafeLoader/SAFE_LOADER (keyword or positional) and pickle.load/loads calls.
+  verificationDirective: Replace with yaml.safe_load or json.loads and verify with unit tests.
+---
+id: learned-dynamic-eval-typescript
+language: typescript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- eval
+- Function
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: eval($ARG)
+      - pattern: new Function($$$ARGS)
+    - has:
+        any:
+        - pattern: req.query
+        - pattern: req.body
+        - pattern: req.params
+        - kind: template_substitution
+        - all:
+          - pattern: $LEFT + $RIGHT
+          - has:
+              any:
+              - kind: identifier
+              - kind: member_expression
+              - kind: subscript_expression
+              - kind: call_expression
+              - kind: template_substitution
+              stopBy: end
+        stopBy: end
+founderImpact: Attackers can execute arbitrary JavaScript on the server process, compromising secrets, databases, and host integrity.
+causalWhy: Passing dynamic or request-derived strings to eval() or new Function() compiles and executes attacker-controlled code inside the runtime.
+prescribedFix:
+  before: |
+    export function evaluateFormula(req: any) {
+      return eval(`(${req.body.expr})`);
+    }
+  after: |
+    export function evaluateFormula(req: any) {
+      return JSON.parse(req.body.payload);
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not leave fallback eval branches for backwards compatibility.
+  scope: Matches eval() and new Function() with request-derived, interpolated, or dynamic concatenated arguments.
+  verificationDirective: Replace dynamic code execution with JSON.parse or an explicit allowlisted dispatch map.
+---
+id: learned-dynamic-eval-javascript
+language: javascript
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- eval
+- Function
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: eval($ARG)
+      - pattern: new Function($$$ARGS)
+    - has:
+        any:
+        - pattern: req.query
+        - pattern: req.body
+        - pattern: req.params
+        - kind: template_substitution
+        - all:
+          - pattern: $LEFT + $RIGHT
+          - has:
+              any:
+              - kind: identifier
+              - kind: member_expression
+              - kind: subscript_expression
+              - kind: call_expression
+              - kind: template_substitution
+              stopBy: end
+        stopBy: end
+founderImpact: Attackers can execute arbitrary JavaScript on the server process, compromising secrets, databases, and host integrity.
+causalWhy: Passing dynamic or request-derived strings to eval() or new Function() compiles and executes attacker-controlled code inside the runtime.
+prescribedFix:
+  before: |
+    function evaluateFormula(req) {
+      return eval(`(${req.body.expr})`);
+    }
+  after: |
+    function evaluateFormula(req) {
+      return JSON.parse(req.body.payload);
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not leave fallback eval branches for backwards compatibility.
+  scope: Matches eval() and new Function() in JavaScript with request-derived, interpolated, or dynamic concatenated arguments.
+  verificationDirective: Replace dynamic code execution with JSON.parse or an explicit allowlisted dispatch map.
+---
+id: learned-dynamic-eval-tsx
+language: tsx
+category: SECURITY_VULN
+severity: CRITICAL
+markerTokens:
+- eval
+- Function
+matcher:
+  rule:
+    all:
+    - any:
+      - pattern: eval($ARG)
+      - pattern: new Function($$$ARGS)
+    - has:
+        any:
+        - pattern: req.query
+        - pattern: req.body
+        - pattern: req.params
+        - kind: template_substitution
+        - all:
+          - pattern: $LEFT + $RIGHT
+          - has:
+              any:
+              - kind: identifier
+              - kind: member_expression
+              - kind: subscript_expression
+              - kind: call_expression
+              - kind: template_substitution
+              stopBy: end
+        stopBy: end
+founderImpact: Attackers can execute arbitrary JavaScript on the server process, compromising secrets, databases, and host integrity.
+causalWhy: Passing dynamic or request-derived strings to eval() or new Function() compiles and executes attacker-controlled code inside the runtime.
+prescribedFix:
+  before: |
+    export function evaluateFormula(req: any) {
+      return eval(`(${req.body.expr})`);
+    }
+  after: |
+    export function evaluateFormula(req: any) {
+      return JSON.parse(req.body.payload);
+    }
+guardrails:
+  prohibitedModifications:
+  - Do not leave fallback eval branches for backwards compatibility.
+  scope: Matches eval() and new Function() in TSX with request-derived, interpolated, or dynamic concatenated arguments.
+  verificationDirective: Replace dynamic code execution with JSON.parse or an explicit allowlisted dispatch map.
