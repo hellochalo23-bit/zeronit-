@@ -728,6 +728,347 @@ class TestTaintFlowSoundnessAndPureAstCli(unittest.TestCase):
             self.assertEqual(diff_payload["defectCount"], 0, diff_payload)
             self.assertNotIn("multiHopFlowLeads", diff_payload)
 
+    def test_path_traversal_helper_containment_guards_disk_and_git(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pathGuards.ts").write_text(
+                "import path from 'path';\n"
+                "export function assertInBase(baseDir: string, target: string): string {\n"
+                "  const resolved = path.resolve(baseDir, target);\n"
+                "  if (!resolved.startsWith(baseDir + path.sep)) {\n"
+                "    throw new Error('Forbidden path');\n"
+                "  }\n"
+                "  return resolved;\n"
+                "}\n"
+                "export function isInBase(baseDir: string, target: string): boolean {\n"
+                "  const resolved = path.resolve(baseDir, target);\n"
+                "  return resolved.startsWith(baseDir + path.sep);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "tsRoutes.ts").write_text(
+                "import fs from 'fs';\n"
+                "import { assertInBase, isInBase } from './pathGuards';\n"
+                "const BASE = '/var/app/uploads';\n"
+                "export function safeRead(req: any) {\n"
+                "  const target = req.params.file;\n"
+                "  assertInBase(BASE, target);\n"
+                "  return fs.readFileSync(target, 'utf8');\n"
+                "}\n"
+                "export function postSinkRead(req: any) {\n"
+                "  const target = req.params.file;\n"
+                "  const out = fs.readFileSync(target, 'utf8');\n"
+                "  assertInBase(BASE, target);\n"
+                "  return out;\n"
+                "}\n"
+                "export function swallowedRead(req: any) {\n"
+                "  const target = req.params.file;\n"
+                "  try { assertInBase(BASE, target); } catch (e) {}\n"
+                "  return fs.readFileSync(target, 'utf8');\n"
+                "}\n"
+                "export function conditionalRead(req: any) {\n"
+                "  const target = req.params.file;\n"
+                "  if (req.query.strict) assertInBase(BASE, target);\n"
+                "  return fs.readFileSync(target, 'utf8');\n"
+                "}\n"
+                "export function retaintedRead(req: any) {\n"
+                "  let target = req.params.file;\n"
+                "  assertInBase(BASE, target);\n"
+                "  target = req.query.override;\n"
+                "  return fs.readFileSync(target, 'utf8');\n"
+                "}\n"
+                "export function uncheckedPredRead(req: any) {\n"
+                "  const target = req.params.file;\n"
+                "  isInBase(BASE, target);\n"
+                "  return fs.readFileSync(target, 'utf8');\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "py_guards.py").write_text(
+                "from pathlib import Path\n"
+                "def assert_in_base(base_dir: str, target: str) -> Path:\n"
+                "    resolved = Path(base_dir, target).resolve()\n"
+                "    if not resolved.is_relative_to(Path(base_dir).resolve()):\n"
+                "        raise PermissionError('Forbidden path')\n"
+                "    return resolved\n",
+                encoding="utf-8",
+            )
+            (root / "py_routes.py").write_text(
+                "from pathlib import Path\n"
+                "from py_guards import assert_in_base\n"
+                "BASE = '/var/app/uploads'\n"
+                "def safe_open(target: str):\n"
+                "    assert_in_base(BASE, target)\n"
+                "    return open(target, 'r').read()\n"
+                "def safe_pathlib(target: str):\n"
+                "    resolved = Path(BASE, target).resolve()\n"
+                "    if not resolved.is_relative_to(Path(BASE).resolve()):\n"
+                "        raise PermissionError('bad')\n"
+                "    return Path(resolved).read_text()\n"
+                "def post_sink_open(target: str):\n"
+                "    data = open(target, 'r').read()\n"
+                "    assert_in_base(BASE, target)\n"
+                "    return data\n"
+                "def swallowed_open(target: str):\n"
+                "    try:\n"
+                "        assert_in_base(BASE, target)\n"
+                "    except PermissionError:\n"
+                "        pass\n"
+                "    return open(target, 'r').read()\n",
+                encoding="utf-8",
+            )
+            git_backend, _ = _git_init_commit(root)
+            for label, backend in (("disk", DiskBackend(root)), ("git", git_backend)):
+                with self.subTest(backend=label):
+                    self.assertEqual(
+                        analyze_match_flow("tsRoutes.ts", 7, "learned-path-traversal-typescript", "fs.readFileSync(target, 'utf8')", backend).flow_status,
+                        FLOW_GUARDED_SAFE,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("tsRoutes.ts", 11, "learned-path-traversal-typescript", "fs.readFileSync(target, 'utf8')", backend).flow_status,
+                        FLOW_TAINTED_UNGUARDED,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("tsRoutes.ts", 18, "learned-path-traversal-typescript", "fs.readFileSync(target, 'utf8')", backend).flow_status,
+                        FLOW_TAINTED_UNGUARDED,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("tsRoutes.ts", 23, "learned-path-traversal-typescript", "fs.readFileSync(target, 'utf8')", backend).flow_status,
+                        FLOW_UNRESOLVED,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("tsRoutes.ts", 29, "learned-path-traversal-typescript", "fs.readFileSync(target, 'utf8')", backend).flow_status,
+                        FLOW_UNRESOLVED,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("tsRoutes.ts", 34, "learned-path-traversal-typescript", "fs.readFileSync(target, 'utf8')", backend).flow_status,
+                        FLOW_TAINTED_UNGUARDED,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("py_routes.py", 6, "learned-path-traversal-python", "open(target, 'r')", backend).flow_status,
+                        FLOW_GUARDED_SAFE,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("py_routes.py", 11, "learned-path-traversal-python", "Path(resolved).read_text()", backend).flow_status,
+                        FLOW_GUARDED_SAFE,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("py_routes.py", 13, "learned-path-traversal-python", "open(target, 'r')", backend).flow_status,
+                        FLOW_TAINTED_UNGUARDED,
+                    )
+                    self.assertEqual(
+                        analyze_match_flow("py_routes.py", 21, "learned-path-traversal-python", "open(target, 'r')", backend).flow_status,
+                        FLOW_TAINTED_UNGUARDED,
+                    )
+
+    def test_path_traversal_multi_hop_builder_and_non_sink_clean_controls(self) -> None:
+        from src.cli.semantic_grounding import STATUS_NON_SINK, resolve_match_grounding
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "mockStore.ts").write_text(
+                "export class MockFileStore {\n"
+                "  private store = new Map<string, string>();\n"
+                "  readFileSync(key: string) { return this.store.get(key) || ''; }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "pathBuilder.ts").write_text(
+                "import path from 'path';\n"
+                "export function buildUploadPath(name: string): string {\n"
+                "  return path.join('/var/uploads', name);\n"
+                "}\n"
+                "export function safeBasenamePath(name: string): string {\n"
+                "  return path.join('/var/uploads', path.basename(name));\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "routes.ts").write_text(
+                "import fs from 'fs';\n"
+                "import path from 'path';\n"
+                "import { buildUploadPath, safeBasenamePath } from './pathBuilder';\n"
+                "import { MockFileStore } from './mockStore';\n"
+                "const mockStore = new MockFileStore();\n"
+                "export function vulnFs(req: any) {\n"
+                "  const p = buildUploadPath(req.params.file);\n"
+                "  return fs.readFileSync(p, 'utf8');\n"
+                "}\n"
+                "export function vulnSendFileRootHelper(req: any, res: any) {\n"
+                "  const rootDir = buildUploadPath(req.query.dir);\n"
+                "  return res.sendFile('report.pdf', { root: rootDir });\n"
+                "}\n"
+                "export function vulnSendFileRootAlias(req: any, res: any) {\n"
+                "  const sub = req.query.dir;\n"
+                "  const dir = sub;\n"
+                "  return res.sendFile('report.pdf', { root: dir });\n"
+                "}\n"
+                "export function cleanBasename(req: any) {\n"
+                "  const p = safeBasenamePath(req.params.file);\n"
+                "  return fs.readFileSync(p, 'utf8');\n"
+                "}\n"
+                "export function cleanMock(req: any) {\n"
+                "  const p = buildUploadPath(req.params.file);\n"
+                "  return mockStore.readFileSync(p);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "py_builder.py").write_text(
+                "import os\n"
+                "def build_report_path(name: str) -> str:\n"
+                "    return os.path.join('/var/reports', name)\n"
+                "def safe_basename_report(name: str) -> str:\n"
+                "    return os.path.join('/var/reports', os.path.basename(name))\n",
+                encoding="utf-8",
+            )
+            (root / "py_app.py").write_text(
+                "import os\n"
+                "from pathlib import Path\n"
+                "from flask import request\n"
+                "from py_builder import build_report_path, safe_basename_report\n"
+                "def vuln_open():\n"
+                "    p = build_report_path(request.args['file'])\n"
+                "    return open(p, 'r').read()\n"
+                "def vuln_pathlib():\n"
+                "    p = build_report_path(request.args['file'])\n"
+                "    return Path(p).read_text()\n"
+                "def clean_basename_py():\n"
+                "    p = safe_basename_report(request.args['file'])\n"
+                "    return Path(p).read_text()\n"
+                "def clean_utility(base_dir: str, rel: str):\n"
+                "    p = os.path.join(base_dir, rel)\n"
+                "    return Path(p).read_text()\n",
+                encoding="utf-8",
+            )
+            git_backend, _ = _git_init_commit(root)
+            for label, backend in (("disk", DiskBackend(root)), ("git", git_backend)):
+                with self.subTest(backend=label):
+                    gr_mock = resolve_match_grounding(
+                        "routes.ts", 25, "learned-path-traversal-typescript", "mockStore.readFileSync(p)", backend
+                    )
+                    self.assertEqual(gr_mock.grounding_status, STATUS_NON_SINK)
+
+                    leads = scan_multi_hop_taint(["routes.ts", "py_app.py"], backend)
+                    ts_lines = {l["line"] for l in leads if l["file"] == "routes.ts"}
+                    py_lines = {l["line"] for l in leads if l["file"] == "py_app.py"}
+                    self.assertEqual(ts_lines, {8, 12, 17}, leads)
+                    self.assertEqual(py_lines, {7, 10}, leads)
+                    self.assertTrue(all(l["ruleId"] == "flow-path-traversal-multi-hop" for l in leads))
+
+    def test_path_traversal_sendfile_root_yaml_cli_and_dedup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "dirHelper.ts").write_text(
+                "import path from 'path';\n"
+                "export function buildRootDir(sub: string): string {\n"
+                "  return path.join('/var/public', sub);\n"
+                "}\n"
+                "export function resolveSafeRoot(sub: string): string {\n"
+                "  const resolved = path.resolve('/var/public', sub);\n"
+                "  if (!resolved.startsWith('/var/public' + path.sep)) {\n"
+                "    throw new Error('Forbidden root');\n"
+                "  }\n"
+                "  return resolved;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "server.ts").write_text(
+                "import path from 'path';\n"
+                "import { buildRootDir, resolveSafeRoot } from './dirHelper';\n"
+                "export function badSameBlockRoot(req: any, res: any) {\n"
+                "  const dir = req.query.dir;\n"
+                "  return res.sendFile(req.params.file, { root: dir });\n"
+                "}\n"
+                "export function badStaticTargetRoot(req: any, res: any) {\n"
+                "  const dir = req.query.dir;\n"
+                "  return res.sendFile('report.pdf', { root: dir });\n"
+                "}\n"
+                "export function badMultiHopRoot(req: any, res: any) {\n"
+                "  const sub = req.query.dir;\n"
+                "  const helperDir = buildRootDir(sub);\n"
+                "  return res.sendFile('report.pdf', { root: helperDir });\n"
+                "}\n"
+                "export function safeCrossFileGuardedRoot(req: any, res: any) {\n"
+                "  const okDir = resolveSafeRoot(req.query.dir);\n"
+                "  return res.sendFile('report.pdf', { root: okDir });\n"
+                "}\n"
+                "export function safeStaticJoinRoot(req: any, res: any) {\n"
+                "  const safeDir = path.join(__dirname, 'public');\n"
+                "  return res.sendFile(req.params.file, { root: safeDir });\n"
+                "}\n"
+                "export function safeLiteralRoot(req: any, res: any) {\n"
+                "  return res.sendFile(req.params.file, { root: '/var/uploads' });\n"
+                "}\n"
+                "export function badShorthandRoot(req: any, res: any) {\n"
+                "  const root = req.query.dir;\n"
+                "  return res.sendFile('report.pdf', { root });\n"
+                "}\n"
+                "export function safeShorthandRoot(req: any, res: any) {\n"
+                "  const root = path.join(__dirname, 'public');\n"
+                "  return res.sendFile(req.params.file, { root });\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            _git_init_commit(root)
+
+            # 1. cmd_scan --pure-ast --json: lines 5, 9 & 29 by AST YAML (deduped), line 14 by flow-path-traversal-multi-hop;
+            # lines 18 (cross-file guarded), 22 (path.join(__dirname)), 25 (literal root), & 33 (clean shorthand) all CLEAN
+            args = argparse.Namespace(
+                path=str(root / "server.ts"),
+                diff=False,
+                json=True,
+                promptbox=False,
+                quiet=True,
+                recompile=False,
+                timeout=60.0,
+                fix=False,
+                strict_defensive_policy=False,
+                include_prototypes=False,
+                scope="backend",
+                pure_ast=True,
+                episodic=False,
+                episodic_vault=None,
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = zeronit.cmd_scan(args)
+            self.assertEqual(rc, 1)
+            payload = json.loads(buf.getvalue())
+            ast_lines = {m["match"]["range"]["start"]["line"] + 1 for m in payload.get("matches", [])}
+            flow_lines = {l["line"] for l in payload.get("multiHopFlowLeads", [])}
+            self.assertEqual(ast_lines, {5, 9, 29}, payload)
+            self.assertEqual(flow_lines, {14}, payload)
+            self.assertEqual(payload["defectCount"], 4, payload)
+
+            # 2. generate_report SARIF + codex_bridge._extract_ast_findings deduplication parity
+            sarif = json.loads(zeronit.generate_report(str(root), out_format="sarif", drop_non_sinks=True, include_flow_leads=True))
+            sarif_coords = {
+                (r["ruleId"], r["locations"][0]["physicalLocation"]["region"]["startLine"])
+                for r in sarif["runs"][0]["results"]
+                if r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].endswith("server.ts")
+            }
+            self.assertIn(("learned-path-traversal-typescript", 5), sarif_coords)
+            self.assertIn(("learned-path-traversal-typescript", 9), sarif_coords)
+            self.assertIn(("learned-path-traversal-typescript", 29), sarif_coords)
+            self.assertIn(("flow-path-traversal-multi-hop", 14), sarif_coords)
+            self.assertFalse(any(ln in (18, 22, 25, 33) for _, ln in sarif_coords), sarif_coords)
+            self.assertNotIn(("flow-path-traversal-multi-hop", 5), sarif_coords)
+            self.assertNotIn(("flow-path-traversal-multi-hop", 9), sarif_coords)
+            self.assertNotIn(("flow-path-traversal-multi-hop", 29), sarif_coords)
+
+            bridge_leads = codex_bridge._extract_ast_findings(
+                payload.get("matches", []),
+                repo_root=root,
+                changed_rel_files=["server.ts"],
+            )
+            bridge_coords = {(l["ruleId"], l["line"]) for l in bridge_leads}
+            self.assertIn(("learned-path-traversal-typescript", 5), bridge_coords)
+            self.assertIn(("learned-path-traversal-typescript", 9), bridge_coords)
+            self.assertIn(("learned-path-traversal-typescript", 29), bridge_coords)
+            self.assertIn(("flow-path-traversal-multi-hop", 14), bridge_coords)
+            self.assertNotIn(("flow-path-traversal-multi-hop", 5), bridge_coords)
+            self.assertNotIn(("flow-path-traversal-multi-hop", 9), bridge_coords)
+            self.assertNotIn(("flow-path-traversal-multi-hop", 29), bridge_coords)
+
 
 if __name__ == "__main__":
     unittest.main()
