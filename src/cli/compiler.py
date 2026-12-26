@@ -118,7 +118,7 @@ def _write_scanner_cache(cache, payload):
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf8', dir=cache.parent, delete=False) as out:
             temporary = Path(out.name)
             json.dump(envelope, out)
-        os.replace(temporary, cache)
+        _replace_file(temporary, cache)
     finally:
         if temporary:
             temporary.unlink(missing_ok=True)
@@ -236,6 +236,21 @@ def _catalog_guard(directory, timeout=20.0):
                 fcntl.flock(handle,fcntl.LOCK_UN)
 
 
+def _replace_file(source, destination, *, timeout=2.0):
+    # Windows native readers may omit FILE_SHARE_DELETE. Retain the old file
+    # while waiting for their short-lived handle; never unlink it to retry.
+    deadline=time.monotonic()+timeout
+    while True:
+        try:
+            os.replace(source,destination)
+            return
+        except PermissionError as error:
+            if (os.name!='nt' or getattr(error,'winerror',None) not in (5,32,33)
+                    or time.monotonic()>=deadline):
+                raise
+            time.sleep(.01)
+
+
 def _atomic_text(path, text):
     path=Path(path)
     temporary=None
@@ -243,7 +258,7 @@ def _atomic_text(path, text):
         with tempfile.NamedTemporaryFile(mode="w",encoding="utf8",dir=path.parent,suffix=".tmp",delete=False) as out:
             temporary=Path(out.name)
             out.write(text)
-        os.replace(temporary,path)
+        _replace_file(temporary,path)
     finally:
         if temporary:
             temporary.unlink(missing_ok=True)

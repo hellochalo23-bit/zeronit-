@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,6 +11,41 @@ from src.cli import compiler
 from src.cli.scanner import ZeroNitScanner
 
 class CatalogPublication(unittest.TestCase):
+    @unittest.skipUnless(os.name=='nt', 'Windows native reader sharing mode')
+    def test_atomic_publication_waits_for_a_reader_without_delete_sharing(self):
+        import ctypes
+        from ctypes import wintypes
+        kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+        kernel.CreateFileW.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,
+                                    ctypes.c_void_p,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]
+        kernel.CreateFileW.restype=wintypes.HANDLE
+        kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+        kernel.CloseHandle.restype=wintypes.BOOL
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/'bundle.rule';target.write_text('old')
+            handle=kernel.CreateFileW(str(target),0x80000000,3,None,3,0x80,None)
+            self.assertNotEqual(handle,wintypes.HANDLE(-1).value)
+            blocked=threading.Event();released=threading.Event();failures=[]
+            def release_reader():
+                blocked.wait(2)
+                kernel.CloseHandle(handle);released.set()
+            reader=threading.Thread(target=release_reader)
+            reader.start()
+            replace=os.replace
+            def publish(source,destination):
+                try:return replace(source,destination)
+                except PermissionError:
+                    failures.append(target.read_text());blocked.set();raise
+            try:
+                with patch.object(os,'replace',publish):
+                    compiler._atomic_text(target,'new')
+                self.assertEqual(target.read_text(),'new')
+                self.assertTrue(failures)
+                self.assertEqual(set(failures),{'old'})
+            finally:
+                blocked.set();reader.join(timeout=3)
+                self.assertTrue(released.is_set())
+
     def test_reader_observes_valid_bundle_at_every_publication_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -39,6 +75,19 @@ class CatalogPublication(unittest.TestCase):
                 compiler.compile_rules(**kwargs,force=True)
             self.assertTrue(observed)
             self.assertEqual(observed,[1]*len(observed))
+
+    def test_permanent_replacement_failure_is_bounded_and_preserves_the_old_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/'new';source.write_text('new')
+            target=Path(tmp)/'old';target.write_text('old')
+            # A persistent sharing denial must remain a failure, not success.
+            error=PermissionError('replacement denied')
+            error.winerror=5
+            with patch.object(os,'replace',side_effect=error):
+                with self.assertRaises(PermissionError):
+                    compiler._replace_file(source,target,timeout=.02)
+            self.assertEqual(target.read_text(),'old')
+            self.assertEqual(source.read_text(),'new')
 
     def test_process_lock_times_out_and_is_released_when_owner_exits(self):
         script="from src.cli.compiler import _catalog_guard; import sys; "+               "guard=_catalog_guard(sys.argv[1]); guard.__enter__(); print('held',flush=True); sys.stdin.readline()"
