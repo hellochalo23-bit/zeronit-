@@ -16,6 +16,8 @@ MAX_NODES = 2048
 
 
 def _syntax(source, command, deadline):
+    from .listener_flow import FLOW_RULES
+
     probe = {
         "all": [
             {"pattern": "const $PRIVATE = new $CTOR();"},
@@ -83,8 +85,47 @@ def _syntax(source, command, deadline):
             },
         ]
     }
+    # Parameter-based exception analysis has a separate explicit lifetime-intent
+    # gate. It must not require a private constructor in this same source file.
+    parameter_probe = {
+        "all": [
+            {"pattern": "const $DISPOSE = $HELPER($HUB, $SINK);"},
+            {"inside": {"kind": "function_declaration", "stopBy": "end"}},
+            {
+                "inside": {
+                    "kind": "program",
+                    "stopBy": "end",
+                    "has": {
+                        "all": [
+                            {"kind": "import_statement"},
+                            {
+                                "has": {
+                                    "field": "source",
+                                    "regex": r"""^['"](?:node:)?events['"]$""",
+                                }
+                            },
+                            {
+                                "has": {
+                                    "kind": "import_specifier",
+                                    "has": {"field": "name", "regex": "^EventEmitter$"},
+                                    "stopBy": "end",
+                                }
+                            },
+                        ],
+                        "stopBy": "end",
+                    },
+                }
+            },
+        ]
+    }
     return query_syntax(
-        source, command, deadline, probe, max_output=MAX_OUTPUT, max_nodes=MAX_NODES
+        source,
+        command,
+        deadline,
+        {"any": [probe, parameter_probe]},
+        max_output=MAX_OUTPUT,
+        max_nodes=MAX_NODES,
+        extra_rules=FLOW_RULES,
     )
 
 
@@ -100,7 +141,12 @@ class ListenerOwnership(OwnershipSyntax):
 
     def expression_statement(self, statement, keyword):
         a, b = span(statement)
-        candidates = [r for r in self.rows.get("expr", []) if contains(statement, r)]
+        candidates = [
+            r
+            for role in ("expr", "new", "flow-literal")
+            for r in self.rows.get(role, [])
+            if contains(statement, r)
+        ]
         if not candidates:
             return None
         value = max(candidates, key=lambda r: span(r)[1] - span(r)[0])
@@ -195,7 +241,7 @@ class ListenerOwnership(OwnershipSyntax):
                 return False
         return None
 
-    def shared_emitters(self, helper):
+    def shared_emitters(self, helper, *, allow_emit=False):
         constructors = self.imported_names(("events", "node:events"), "EventEmitter")
         trusted = set()
         for provider in constructors:
@@ -261,6 +307,15 @@ class ListenerOwnership(OwnershipSyntax):
                     args = self.args(call)
                     if args and self.identifier(args[0]) == name:
                         allowed.add(span(args[0]))
+                elif allow_emit and self.member(call) == (name, "emit"):
+                    args = self.args(call)
+                    if args:
+                        member = next(
+                            r
+                            for r in self.rows.get("member", [])
+                            if span(r) == span(field(call, "function"))
+                        )
+                        allowed.add(span(field(member, "object")))
             if any(
                 r["text"] == name and span(r) not in allowed
                 for r in self.rows.get("id", [])
@@ -270,6 +325,11 @@ class ListenerOwnership(OwnershipSyntax):
         return found
 
     def helper(self, function):
+        if (
+            self.code(span(function)[0], span(field(function, "name"))[0]).strip()
+            != b"function"
+        ):
+            return None  # An async factory returns a Promise, not a callable disposer.
         parameters = self.params(function)
         if len(parameters) not in (2, 3):
             return None
@@ -432,11 +492,13 @@ def analyze_file(path, command, document, timeout, *, syntax_source=None):
     source = syntax_source if syntax_source is not None else raw
     deadline = time.monotonic() + min(timeout, 15)
     rows = _syntax(source, command, deadline)
-    result = (
-        ListenerOwnership(source, rows, deadline).findings(path, document)
-        if rows
-        else []
-    )
+    result = []
+    if rows:
+        syntax = ListenerOwnership(source, rows, deadline)
+        result = syntax.findings(path, document)
+        from .listener_flow import DisposerFlow
+
+        result.extend(DisposerFlow(syntax).findings(path, document))
     if time.monotonic() > deadline:
         raise TimeoutError("Listener ownership deadline exceeded")
     if path.read_bytes() != raw:

@@ -104,7 +104,9 @@ def _fields(kind, *names):
     }
 
 
-def query_syntax(source, command, deadline, probe, *, max_output, max_nodes):
+def query_syntax(
+    source, command, deadline, probe, *, max_output, max_nodes, extra_rules=()
+):
     if not _native(
         source, command, [("handoff-probe", probe)], deadline, max_output, max_nodes
     ):
@@ -181,6 +183,7 @@ def query_syntax(source, command, deadline, probe, *, max_output, max_nodes):
             ),
         ]
     )
+    rules.extend(extra_rules)
     rows = _native(source, command, rules, deadline, max_output, max_nodes)
     if not rows:
         raise ValueError("Missing Node ownership AST response after positive probe")

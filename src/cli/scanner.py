@@ -782,6 +782,9 @@ class ZeroNitScanner:
             if stage in ('class-b-local-exception', 'strict-defensive-policy'):
                 from .exception_verifier import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, policy_warning=stage == 'strict-defensive-policy')
+            elif stage == 'same-file-listener-exception':
+                from .listener_flow import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)
             matches.append(DefectMatch(
