@@ -481,7 +481,7 @@ def generate_report(
 
         root = repository_root(checked_target(target))
         # Only changed files are scanned. Resolve imports later from the pinned Git backend.
-        ctx = cb.range_context(target, base_ref, head_ref or "HEAD", include_imports=False)
+        ctx = cb.range_context(target, base_ref, head_ref or "HEAD", include_imports=False, report_only=True)
         policy = load_rule_ignores(root, reviewed_revision=ctx.get("head_commit")) if root else {}
         scanner = ZeroNitScanner(scope=scope)
         secret_findings = scan_diff_secrets(ctx.get("unified_diff", ""))

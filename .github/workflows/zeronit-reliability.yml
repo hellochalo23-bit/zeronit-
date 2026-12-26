@@ -34,7 +34,7 @@ jobs:
       - name: Exercise the production scanner and failure paths
         shell: pwsh
         run: |
-          foreach ($suite in 'reliability','concurrency_regressions','typed_react_guard','framework_repairs','catalog_publication','cli_scanner','domain4','learned_rules','production_domains','scan_scope','pr_features','precision_performance','filesystem_boundaries') {
+          foreach ($suite in 'reliability','concurrency_regressions','typed_react_guard','framework_repairs','catalog_publication','report_ranges','cli_scanner','domain4','learned_rules','production_domains','scan_scope','pr_features','precision_performance','filesystem_boundaries') {
             python -m unittest discover -s tests -p "test_$suite.py" -v
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

@@ -39,6 +39,7 @@ DEEP_SCHEMA['properties']['findings'] = {'type':'array', 'maxItems':5, 'items':{
     'required':['file','line','description','causal_why']}}
 DEEP_SCHEMA['required'].append('findings')
 DEEP_LIMIT = 192 * 1024
+REPORT_CONTEXT_LIMIT = 2 * 1024 * 1024
 STAGE1_DEFAULT_PROVIDER = 'hydrogen'
 HYDROGEN_MODEL = 'gemini-4-hydrogen-high'
 HYDROGEN_EFFORT = 'high'
@@ -753,7 +754,12 @@ def _safe_git_path(name):
     if any(part in ('.','..') or part.endswith((' ','.')) or Path(part).is_reserved() for part in name.split('/')):
         raise BridgeError('Unsafe Git source path')
 
-def range_context(path, base_ref, head_ref, *, include_imports=True):
+def range_context(path, base_ref, head_ref, *, include_imports=True, report_only=False):
+    # Local AST/secret reports do not send this context to a model. AI callers
+    # retain the original cap, and model_prompt independently checks its input.
+    limit=REPORT_CONTEXT_LIMIT if report_only else DEEP_LIMIT
+    if report_only and include_imports:
+        raise BridgeError('Report context must not expand model import context')
     target=Path(path).resolve();cwd=target if target.is_dir() else target.parent
     def git(*args):
         from src.cli.scan_scope import read_git_output
@@ -766,7 +772,7 @@ def range_context(path, base_ref, head_ref, *, include_imports=True):
     head=git('rev-parse','--verify','--end-of-options',head_ref+'^{commit}').strip()
     names=git('diff','--no-renames','--name-only','-z',base,head,'--',str(target)).split('\0')
     patch=git('diff','--no-ext-diff','--no-textconv','--no-renames','--unified=4',base,head,'--',str(target))
-    if len(patch.encode('utf8'))>DEEP_LIMIT:raise BridgeError('Commit diff exceeds context budget')
+    if len(patch.encode('utf8'))>limit:raise BridgeError('Commit diff exceeds context budget')
     context={'base_commit':base,'head_commit':head,'unified_diff':patch,'files':[]}
     seen=set()
     for name in filter(None,names):
@@ -780,12 +786,12 @@ def range_context(path, base_ref, head_ref, *, include_imports=True):
         tree=tree or git('ls-tree',base,'--',name)
         if not tree.startswith('100'):raise BridgeError('Commit context refuses non-regular files')
         size=int(git('cat-file','-s',revision+':'+name))
-        if size>DEEP_LIMIT:raise BridgeError('Commit source exceeds context budget')
+        if size>limit:raise BridgeError('Commit source exceeds context budget')
         text=git('show',revision+':'+name)
         if '\0' in text:raise BridgeError('Commit context refuses binary files')
         context['files'].append({'file':name,'text':text,'state':'head' if revision==head else 'deleted-base','context_role':'changed_file'})
-        if len(json.dumps(context,ensure_ascii=False).encode('utf8'))>DEEP_LIMIT:
-            raise BridgeError('Combined commit context exceeds 192 KiB')
+        if len(json.dumps(context,ensure_ascii=False).encode('utf8'))>limit:
+            raise BridgeError(f'Combined commit context exceeds {limit//1024} KiB')
     if not context['files']:raise BridgeError('Commit range has no changes')
     if include_imports:
         _append_git_imported_context(context, git, head, seen)
