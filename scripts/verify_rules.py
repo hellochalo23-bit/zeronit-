@@ -67,6 +67,14 @@ def expected_matches(process, expected_exit, rule_id):
     return any(isinstance(match, dict) and match.get("ruleId") == rule_id for match in matches)
 
 
+def run_fixture(command):
+    try:
+        return subprocess.run(command, capture_output=True, encoding="utf8", timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"[VERIFY FAIL] Compiler invocation failed: {exc}", file=sys.stderr)
+        return subprocess.CompletedProcess(command, 2, "", str(exc))
+
+
 def test_rule_file(rule_path, verbose=False):
     rule_name = os.path.basename(rule_path)
     try:
@@ -78,8 +86,8 @@ def test_rule_file(rule_path, verbose=False):
 
     all_passed = True
     for doc in docs:
-        if not doc:
-            continue
+        if not isinstance(doc, dict) or not doc:
+            return False
         rule_id = doc.get("id", "unknown-rule")
         
         # 1. Check basic structure
@@ -128,7 +136,7 @@ def test_rule_file(rule_path, verbose=False):
             cmd = ZeroNitScanner._resolve_ast_grep_command() + [
                 "scan", "--rule", rule_tmp, sample_tmp, "--json=compact", "--threads", "1",
             ]
-            res_bad = subprocess.run(cmd, capture_output=True, text=True)
+            res_bad = run_fixture(cmd)
             
             if not expected_matches(res_bad, expected_exit=1, rule_id=rule_id):
                 print(f"[VERIFY FAIL] {rule_id}: before sample did not yield an exit-1 match")
@@ -140,7 +148,7 @@ def test_rule_file(rule_path, verbose=False):
             if after_code:
                 with open(sample_tmp, "w", encoding="utf-8") as f:
                     f.write(f"{comment_prefix}Fixed:\n" + wrap_in_scope_if_needed(after_code, language=lang))
-                res_good = subprocess.run(cmd, capture_output=True, text=True)
+                res_good = run_fixture(cmd)
                 if not expected_matches(res_good, expected_exit=0, rule_id=rule_id):
                     print(f"[VERIFY FAIL] {rule_id}: after sample did not yield a clean exit")
                     if verbose:
@@ -161,7 +169,12 @@ def main(target=None, verbose=False):
         verbose = "-v" in sys.argv or "--verbose" in sys.argv
     
     if target is None:
-        from src.cli.compiler import CERTIFIED_RULE_DIRS, LEARNED_RULE_DIR
+        from src.cli.compiler import CERTIFIED_RULE_DIRS, LEARNED_RULE_DIR, load_catalog
+        try:
+            load_catalog()
+        except ValueError as exc:
+            print(f"[CATALOG ERROR] {exc}", file=sys.stderr)
+            sys.exit(2)
         files = [str(path) for directory in sorted(CERTIFIED_RULE_DIRS | {LEARNED_RULE_DIR})
                  if (Path(ROOT) / 'rules' / directory).is_dir()
                  for path in sorted((Path(ROOT) / 'rules' / directory).iterdir())

@@ -1,0 +1,26 @@
+[
+  {
+    "id": "X06",
+    "family": "frame-4",
+    "language": "javascript",
+    "source": "\"use server\";\n\nimport { auth } from \"./configured-auth\";\nimport { redirect } from \"next/navigation\";\n\nexport async function returnToRequestedPage(formData) {\n  const session = await auth();\n\n  if (!session?.user?.id) {\n    redirect(\"/login\");\n  }\n\n  const rawTarget = formData.get(\"returnTo\");\n  const target =\n    typeof rawTarget === \"string\" && rawTarget.length > 0 ? rawTarget : \"/dashboard\";\n\n  redirect(target);\n}",
+    "assumptions": "Configured auth dependency succeeds in the redirect-control test; no full app build is claimed.",
+    "expected_line": 17
+  },
+  {
+    "id": "X07",
+    "family": "frame-4",
+    "language": "typescript",
+    "source": "\"use server\";\n\nimport { auth } from \"./configured-auth\";\nimport { redirect } from \"next/navigation\";\n\nexport async function continueAfterProfileSave(input: { continueTo?: string }): Promise<void> {\n  const session = await auth();\n\n  if (!session?.user?.id) {\n    redirect(\"/sign-in\");\n  }\n\n  const candidate = input.continueTo ?? \"/dashboard\";\n  const isAllowedShape =\n    candidate.startsWith(\"/\") || candidate.startsWith(\"https://\");\n\n  if (isAllowedShape) {\n    redirect(candidate);\n  }\n\n  redirect(\"/dashboard\");\n}",
+    "assumptions": "Configured auth dependency succeeds in the redirect-control test; no full app build is claimed.",
+    "expected_line": 18
+  },
+  {
+    "id": "X10",
+    "family": "frame-5",
+    "language": "javascript",
+    "source": "export async function GET(request) {\n  const cookieHeader = request.headers.get(\"cookie\");\n  const signedIn =\n    typeof cookieHeader === \"string\" && cookieHeader.includes(\"demo_session=\");\n\n  const payload = signedIn\n    ? { scope: \"member\", memberId: \"demo-001\", summary: \"Synthetic member dashboard\" }\n    : { scope: \"guest\", summary: \"Synthetic public welcome\" };\n\n  return new Response(JSON.stringify(payload), {\n    status: 200,\n    headers: {\n      \"content-type\": \"application/json\",\n      \"cache-control\": \"public, max-age=120, s-maxage=300\",\n    },\n  });\n}",
+    "assumptions": "Configured auth dependency succeeds in the redirect-control test; no full app build is claimed.",
+    "expected_line": 10
+  }
+]

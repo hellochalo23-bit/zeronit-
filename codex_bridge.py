@@ -753,12 +753,14 @@ def _safe_git_path(name):
     if any(part in ('.','..') or part.endswith((' ','.')) or Path(part).is_reserved() for part in name.split('/')):
         raise BridgeError('Unsafe Git source path')
 
-def range_context(path, base_ref, head_ref):
+def range_context(path, base_ref, head_ref, *, include_imports=True):
     target=Path(path).resolve();cwd=target if target.is_dir() else target.parent
     def git(*args):
-        result=subprocess.run(['git',*args],cwd=cwd,capture_output=True,timeout=120)
-        if result.returncode: raise BridgeError('Git context failed: '+result.stderr.decode('utf8','replace').strip())
-        return result.stdout.decode('utf8')
+        from src.cli.scan_scope import read_git_output
+        try:
+            return read_git_output(args, cwd, timeout=120).decode("utf8")
+        except OSError as exc:
+            raise BridgeError(f"Git context failed: {exc}") from exc
     root=Path(git('rev-parse','--show-toplevel').strip())
     base=git('rev-parse','--verify','--end-of-options',base_ref+'^{commit}').strip()
     head=git('rev-parse','--verify','--end-of-options',head_ref+'^{commit}').strip()
@@ -785,7 +787,8 @@ def range_context(path, base_ref, head_ref):
         if len(json.dumps(context,ensure_ascii=False).encode('utf8'))>DEEP_LIMIT:
             raise BridgeError('Combined commit context exceeds 192 KiB')
     if not context['files']:raise BridgeError('Commit range has no changes')
-    _append_git_imported_context(context, git, head, seen)
+    if include_imports:
+        _append_git_imported_context(context, git, head, seen)
     return context
 
 def _validate_coordinates(semantic, context):

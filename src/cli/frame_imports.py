@@ -63,6 +63,10 @@ def _loader_call():
                        {'all':[{'kind':'subscript_expression'},{'has':{'field':'object','regex':'^module$'}}]}]}}]}
 
 
+class FrameProbeError(RuntimeError):
+    """Operational failure, distinct from an unsupported importer shape."""
+
+
 class ImportProof:
     def __init__(self, root, command, timeout, *, inventory=None):
         self.root, self.command, self.timeout = root, command, timeout
@@ -208,6 +212,12 @@ class ImportProof:
         return None
 
     def _query(self, file, queries):
+        try:
+            return self._query_batches(file, queries)
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise FrameProbeError("malformed native importer response") from exc
+
+    def _query_batches(self, file, queries):
         paths = file if isinstance(file,list) else [file]
         relative=isinstance(file,list)
         if relative:paths=[path.relative_to(self.root) for path in paths]
@@ -231,16 +241,21 @@ class ImportProof:
             for batch in batches:
                 remaining=self.deadline-time.monotonic()
                 self.probes += 1
-                if remaining<=0 or self.probes>128:
-                    raise ValueError('FRAME-3 importer probe budget exceeded')
+                if remaining <= 0:
+                    raise FrameProbeError("importer deadline exceeded")
+                if self.probes > 128:
+                    raise FrameProbeError("importer probe count limit exceeded")
                 with tempfile.TemporaryFile() as output:
                     result=run_native(prefix+batch,stdout=output,stderr=subprocess.PIPE,timeout=remaining,
                                           cwd=self.root if relative else None)
                     if result.returncode not in (0,1) or result.stderr.strip():
-                        raise ValueError('FRAME-3 importer AST probe incomplete: '+result.stderr.decode('utf8','replace').strip()[:700])
+                        raise FrameProbeError(f"native importer probe exit {result.returncode}: "
+                                              + result.stderr.decode("utf8", "replace").strip()[:300])
+                    if result.returncode == 1 and output.tell() == 0:
+                        raise FrameProbeError("empty response from importer probe with exit 1")
                     output.seek(0)
                     while line:=output.readline(2_000_001):
-                        if len(line)>2_000_000:raise ValueError('FRAME-3 proof row budget exceeded')
+                        if len(line)>2_000_000:raise FrameProbeError('importer row size limit exceeded')
                         raw=json.loads(line)
                         # Internal proof consumers need coordinates and single captures,
                         # not duplicated source lines/secondary labels for every import.
@@ -272,6 +287,8 @@ class ImportProof:
         needles=[name.lower().encode('utf8') for name in names]
         selected=[]
         for file in self.files:
+            if time.monotonic() >= self.deadline:
+                raise FrameProbeError("importer deadline exceeded")
             raw=file.read_bytes()
             # This is a superset filter, never a verdict. Escaped module names
             # and opaque imports always reach the AST probe, even without a name hit.
@@ -535,25 +552,37 @@ class ImportProof:
 
 
 def filter_client_only(matches, command, timeout, *, inventory=None):
-    proofs, verdicts = {}, {}
-    visible = []
-    for match in matches:
-        if not match.get('ruleId','').startswith('frame-3-'):
-            visible.append(match); continue
-        file = Path(match['file']).resolve()
-        if file not in verdicts:
-            try:
-                root = repository_root(file)
-                if root is None:
-                    verdicts[file] = False
-                else:
-                    if root not in proofs:
-                        proofs[root] = ImportProof(root, command, timeout, inventory=inventory)
-                        proofs[root]._index([Path(m['file']).resolve() for m in matches
-                            if m.get('ruleId','').startswith('frame-3-') and repository_root(Path(m['file'])) == root])
-                    verdicts[file] = proofs[root].client_only(file)
-            except (OSError, ValueError, SyntaxError, KeyError, TypeError, subprocess.SubprocessError):
-                verdicts[file] = False
-        if not verdicts[file]:
-            visible.append(match)
-    return visible
+    # Do not publish a partially built index. A failed lookup must never
+    # turn a later candidate in the same repository into a proven suppression.
+    deadline = time.monotonic() + timeout
+    by_root = {}
+    candidates = {}
+    for index, match in enumerate(matches):
+        if match.get("ruleId", "").startswith("frame-3-"):
+            file = Path(match["file"]).resolve()
+            root = repository_root(file)
+            if root is not None:
+                candidates[index] = file
+                by_root.setdefault(root, set()).add(file)
+
+    suppressed = set()
+    for root, files in by_root.items():
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise FrameProbeError("importer deadline exceeded")
+            proof = ImportProof(root, command, remaining, inventory=inventory)
+            targets = sorted(files)
+            proof._index(targets)
+            proven = {file for file in targets if proof.client_only(file)}
+            if time.monotonic() >= proof.deadline:
+                raise FrameProbeError("importer deadline exceeded")
+        except subprocess.TimeoutExpired as exc:
+            raise FrameProbeError("native importer timeout") from exc
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise FrameProbeError(f"importer I/O failed: {exc}") from exc
+        except (ValueError, SyntaxError, KeyError, TypeError):
+            # Ambiguous configuration or unsupported syntax cannot prove safety.
+            continue
+        suppressed.update(proven)
+    return [match for index, match in enumerate(matches) if candidates.get(index) not in suppressed]

@@ -8,9 +8,13 @@ matcher:
   rule:
     pattern: time.sleep($$$ARGS)
     inside:
-      pattern: |
-        async def $NAME($$$PARAMS):
-            $$$BODY
+      any:
+        - pattern: |
+            async def $NAME($$$PARAMS):
+                $$$BODY
+        - pattern: |
+            async def $NAME($$$PARAMS) -> $RET:
+                $$$BODY
       stopBy:
         any:
           - kind: function_definition

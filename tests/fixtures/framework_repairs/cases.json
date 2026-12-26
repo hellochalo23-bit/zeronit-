@@ -1,0 +1,100 @@
+[
+  {
+    "file": "N01.ts",
+    "rule": "frame-1-server-action-auth-typescript",
+    "label": "clean",
+    "expected_line": null,
+    "revised_source": "\"use server\";\nimport { getServerSession } from \"next-auth\";\nimport { authOptions } from \"./configured-auth\";\nimport { prisma } from \"./database\";\n\nexport async function updateN01(recordId: string): Promise<void> {\n  const session = await getServerSession(authOptions);\n  if (!session?.user?.email) {\n    throw new Error(\"Authentication required\");\n  }\n  await prisma.record.updateMany({\n    where: { id: recordId, ownerEmail: session.user.email },\n    data: { archived: true },\n  });\n}\n"
+  },
+  {
+    "file": "N03.ts",
+    "rule": "frame-1-server-action-auth-typescript",
+    "label": "clean",
+    "expected_line": null,
+    "revised_source": "\"use server\";\nimport { getServerSession } from \"next-auth\";\nimport { authOptions } from \"./configured-auth\";\nimport { prisma } from \"./database\";\n\nexport async function updateN03(recordId: string): Promise<void> {\n  const session = await getServerSession(authOptions);\n  if (!session?.user?.email) {\n    throw new Error(\"Authentication required\");\n  }\n  await prisma.record.updateMany({\n    where: { id: recordId, ownerEmail: session.user.email },\n    data: { archived: true },\n  });\n}\n"
+  },
+  {
+    "file": "N04.tsx",
+    "rule": "frame-1-server-action-auth-tsx",
+    "label": "clean",
+    "expected_line": null,
+    "revised_source": "\"use server\";\nimport { getServerSession } from \"next-auth\";\nimport { authOptions } from \"./configured-auth\";\nimport { prisma } from \"./database\";\n\nexport async function updateN04(recordId: string): Promise<void> {\n  const session = await getServerSession(authOptions);\n  if (!session?.user?.email) {\n    throw new Error(\"Authentication required\");\n  }\n  await prisma.record.updateMany({\n    where: { id: recordId, ownerEmail: session.user.email },\n    data: { archived: true },\n  });\n}\n"
+  },
+  {
+    "file": "N07.js",
+    "rule": "frame-1-server-action-auth-javascript",
+    "label": "clean",
+    "expected_line": null,
+    "revised_source": "\"use server\";\nimport { getServerSession } from \"next-auth\";\nimport { authOptions } from \"./configured-auth\";\nimport { prisma } from \"./database\";\n\nexport async function updateN07(recordId) {\n  const session = await getServerSession(authOptions);\n  if (!session?.user?.email) {\n    throw new Error(\"Authentication required\");\n  }\n  await prisma.record.updateMany({\n    where: { id: recordId, ownerEmail: session.user.email },\n    data: { archived: true },\n  });\n}\n"
+  },
+  {
+    "file": "N09.js",
+    "rule": "frame-1-server-action-auth-javascript",
+    "label": "clean",
+    "expected_line": null,
+    "revised_source": "\"use server\";\nimport { getServerSession } from \"next-auth\";\nimport { authOptions } from \"./configured-auth\";\nimport { prisma } from \"./database\";\n\nexport async function updateN09(recordId) {\n  const session = await getServerSession(authOptions);\n  if (!session?.user?.email) {\n    throw new Error(\"Authentication required\");\n  }\n  await prisma.record.updateMany({\n    where: { id: recordId, ownerEmail: session.user.email },\n    data: { archived: true },\n  });\n}\n"
+  },
+  {
+    "file": "N29.ts",
+    "rule": "frame-4-server-action-open-redirect-typescript",
+    "label": "clean",
+    "expected_line": null,
+    "revised_source": "\"use server\";\n\nimport { redirect } from \"next/navigation\";\n\nexport async function switchSettingsTabAction(formData: FormData): Promise<never> {\n  const nextPath = formData.get(\"next\");\n  if (nextPath !== \"/account\" && nextPath !== \"/billing\") {\n    redirect(\"/account\");\n  }\n  redirect(nextPath);\n}\n"
+  },
+  {
+    "file": "N30.ts",
+    "rule": "frame-4-server-action-open-redirect-typescript",
+    "label": "clean",
+    "expected_line": null,
+    "revised_source": "\"use server\";\n\nimport { redirect } from \"next/navigation\";\n\nexport async function resumeSessionRedirect(searchParams: URLSearchParams): Promise<never> {\n  const returnTo = searchParams.get(\"returnTo\");\n  if (\n    typeof returnTo !== \"string\" ||\n    !returnTo.startsWith(\"/\") ||\n    returnTo.startsWith(\"//\") ||\n    returnTo.includes(\"\\\\\") ||\n    /[\\x00-\\x1f\\x7f]/.test(returnTo)\n  ) {\n    throw new Error(\"Rejected non-local redirect target\");\n  }\n  redirect(returnTo);\n}\n"
+  },
+  {
+    "file": "N36.js",
+    "rule": "frame-4-server-action-open-redirect-javascript",
+    "label": "clean",
+    "expected_line": null,
+    "revised_source": "\"use server\";\n\nimport { redirect } from \"next/navigation\";\n\nexport async function continueAfterLoginAction(searchParams) {\n  const next = searchParams.get(\"next\");\n  if (\n    typeof next !== \"string\" ||\n    !next.startsWith(\"/\") ||\n    next.startsWith(\"//\") ||\n    next.includes(\"\\\\\") ||\n    /[\\x00-\\x1f\\x7f]/.test(next)\n  ) {\n    throw new Error(\"Unsafe redirect path\");\n  }\n  redirect(next);\n}\n"
+  },
+  {
+    "file": "H19.ts",
+    "rule": "frame-4-server-action-open-redirect-typescript",
+    "label": "broken",
+    "expected_line": 7,
+    "revised_source": "\"use server\";\n\nimport { redirect } from \"next/navigation\";\n\nexport async function continueAfterLogin(formData: FormData): Promise<never> {\n  const nextPath = formData.get(\"next\");\n  redirect(String(nextPath ?? \"/\"));\n}\n"
+  },
+  {
+    "file": "H20.ts",
+    "rule": "frame-4-server-action-open-redirect-typescript",
+    "label": "broken",
+    "expected_line": 10,
+    "revised_source": "\"use server\";\n\nimport { redirect } from \"next/navigation\";\n\nexport async function finishStepAction(searchParams: URLSearchParams): Promise<never> {\n  const returnTo = searchParams.get(\"returnTo\") ?? \"/\";\n  if (!returnTo.startsWith(\"/\")) {\n    throw new Error(\"Only relative paths allowed\");\n  }\n  redirect(returnTo);\n}\n"
+  },
+  {
+    "file": "H21.tsx",
+    "rule": "frame-4-server-action-open-redirect-tsx",
+    "label": "broken",
+    "expected_line": 7,
+    "revised_source": "\"use server\";\n\nimport { redirect } from \"next/navigation\";\n\nexport async function saveSettingsAction(formData: FormData): Promise<never> {\n  const destination = formData.get(\"destination\");\n  redirect(typeof destination === \"string\" ? destination : \"/settings\");\n}\n"
+  },
+  {
+    "file": "H25.ts",
+    "rule": "frame-5-dynamic-route-cache-typescript",
+    "label": "broken",
+    "expected_line": 4,
+    "revised_source": "export async function GET(request: Request): Promise<Response> {\n  const tenantId = request.headers.get(\"x-tenant-id\") ?? \"anonymous\";\n  const payload = { tenantId, plan: \"starter\" };\n  return new Response(JSON.stringify(payload), {\n    status: 200,\n    headers: {\n      \"Content-Type\": \"application/json\",\n      \"Cache-Control\": \"public, s-maxage=300\",\n    },\n  });\n}\n"
+  },
+  {
+    "file": "H26.ts",
+    "rule": "frame-5-dynamic-route-cache-typescript",
+    "label": "broken",
+    "expected_line": 6,
+    "revised_source": "import { NextResponse } from \"next/server\";\n\nexport async function GET(request: Request): Promise<Response> {\n  const sessionCookie = request.headers.get(\"cookie\") ?? \"\";\n  const accountSummary = { signedIn: sessionCookie.length > 0, tier: \"basic\" };\n  return NextResponse.json(accountSummary, {\n    headers: {\n      \"Cache-Control\": \"public, s-maxage=120\",\n    },\n  });\n}\n"
+  },
+  {
+    "file": "H28.js",
+    "rule": "frame-5-dynamic-route-cache-javascript",
+    "label": "broken",
+    "expected_line": 9,
+    "revised_source": "export async function GET(request) {\n  const viewerId = request.headers.get(\"x-viewer-id\") ?? \"guest\";\n  const headers = {\n    \"Cache-Control\": \"public, s-maxage=60\",\n  };\n  if (request.headers.get(\"x-preview\")) {\n    headers[\"Cache-Control\"] = \"no-store\";\n  }\n  return new Response(JSON.stringify({ viewerId }), {\n    status: 200,\n    headers,\n  });\n}\n"
+  }
+]

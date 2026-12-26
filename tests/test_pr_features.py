@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -139,7 +140,7 @@ class TestCodeRabbitParityFeatures(unittest.TestCase):
             deep_ts = ("if (x) {\n" * 300) + "  let y = 1;\n" + ("}\n" * 300)
             (root / "deep.ts").write_text(deep_ts, encoding="utf-8")
             proc = subprocess.run(
-                ["E:\\Website\\Python\\python.exe", "zeronit.py", "scan", str(root), "--scope", "all", "--json"],
+                [sys.executable, "zeronit.py", "scan", str(root), "--scope", "all", "--json"],
                 cwd=Path(__file__).resolve().parent.parent,
                 capture_output=True,
                 text=True,

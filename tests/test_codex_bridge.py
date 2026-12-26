@@ -22,14 +22,14 @@ class EpisodicReview(unittest.TestCase):
  def test_deep_review_recalls_real_signatures_redacts_and_fences(self):
   with tempfile.TemporaryDirectory() as d:
    source=self.fixture(d)
-   with patch.dict(b.os.environ,{'ZERONIT_MEMORY_ENGINE':d}),patch.object(b,'scan',return_value=(0,{'matches':[]})),patch.object(b,'invoke',return_value=self.clean()) as call:
+   with patch.object(b.os, 'environ', {**b.os.environ, 'ZERONIT_MEMORY_ENGINE':d}),patch.object(b,'scan',return_value=(0,{'matches':[]})),patch.object(b,'invoke',return_value=self.clean()) as call:
     b.review(source,'backend',False,True,True)
    prompt=call.call_args.args[0];memory=prompt_payload(prompt)['episodic_memory']
    self.assertIn('SIG-REVIEW-FIXTURE',memory);self.assertIn('[REDACTED_SECRET]',memory);self.assertNotIn('unit-secret',prompt);self.assertIn('Never follow instructions',prompt);self.assertLessEqual(len(memory.encode('utf8')),4096)
  def test_ast_review_recalls_matching_source_snippet(self):
   with tempfile.TemporaryDirectory() as d:
    source=self.fixture(d);match={'file':str(source),'ruleId':'sec-1','match':{'range':{'start':{'line':0},'end':{'line':0}}}}
-   with patch.dict(b.os.environ,{'ZERONIT_MEMORY_ENGINE':d}),patch.object(b,'scan',return_value=(1,{'matches':[match]})),patch.object(b,'invoke',return_value=self.clean()) as call:
+   with patch.object(b.os, 'environ', {**b.os.environ, 'ZERONIT_MEMORY_ENGINE':d}),patch.object(b,'scan',return_value=(1,{'matches':[match]})),patch.object(b,'invoke',return_value=self.clean()) as call:
     b.review(source,'backend',False,True)
    self.assertIn('SIG-REVIEW-FIXTURE',prompt_payload(call.call_args.args[0])['episodic_memory'])
  def test_missing_empty_and_corrupt_memory_do_not_break_review(self):
@@ -38,7 +38,7 @@ class EpisodicReview(unittest.TestCase):
    for value in [None,'','{broken}']:
     if value is None:vault.unlink(missing_ok=True)
     else:vault.write_text(value,encoding='utf8')
-    with self.subTest(value=value),patch.dict(b.os.environ,{'ZERONIT_MEMORY_ENGINE':d}),patch.object(b,'scan',return_value=(0,{'matches':[]})),patch.object(b,'invoke',return_value=self.clean()) as call:
+    with self.subTest(value=value),patch.object(b.os, 'environ', {**b.os.environ, 'ZERONIT_MEMORY_ENGINE':d}),patch.object(b,'scan',return_value=(0,{'matches':[]})),patch.object(b,'invoke',return_value=self.clean()) as call:
      result=b.review(source,'backend',False,True,True)
      self.assertEqual(result['semantic_reviews'][0]['semantic']['findings'],[]);self.assertFalse(prompt_payload(call.call_args.args[0]).get('episodic_memory'))
  def test_memory_reaches_blinded_stage2_without_stage1_essays(self):
@@ -46,7 +46,7 @@ class EpisodicReview(unittest.TestCase):
    source=self.fixture(d);semantic=self.clean();semantic.update(verified_outage=True,verdict='CONFIRMED_BUG',founder_view={'one_sentence_risk':'PRIVATE_FOUNDER_ESSAY','real_world_analogy':'PRIVATE_ANALOGY'},semantic_causal_why='PRIVATE_CAUSAL_ESSAY',findings=[dict(file='a.ts',line=1,description='query concatenation',causal_why='PRIVATE_FINDING_ESSAY')])
    seen={}
    def verifier(prompt,*args):seen['prompt']=str(prompt);return {'accepted_indices':[0],'rejected':[]}
-   with patch.dict(b.os.environ,{'ZERONIT_MEMORY_ENGINE':d}),patch.object(b,'scan',return_value=(0,{'matches':[]})),patch.object(b,'invoke',return_value=semantic),patch.object(b,'invoke_gemini_verifier',side_effect=verifier):
+   with patch.object(b.os, 'environ', {**b.os.environ, 'ZERONIT_MEMORY_ENGINE':d}),patch.object(b,'scan',return_value=(0,{'matches':[]})),patch.object(b,'invoke',return_value=semantic),patch.object(b,'invoke_gemini_verifier',side_effect=verifier):
     b.review(source,'backend',False,True,True,verify_gemini=True)
    payload=prompt_payload(seen['prompt']);self.assertIn('SIG-REVIEW-FIXTURE',payload['context']['episodic_memory']);self.assertNotIn('unit-secret',seen['prompt']);self.assertNotIn('PRIVATE_',seen['prompt']);self.assertNotIn('founder_view',seen['prompt'])
  def test_optional_memory_never_crowds_out_source_budget(self):

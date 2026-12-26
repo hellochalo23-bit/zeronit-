@@ -177,7 +177,52 @@ matcher:
                                       - has:
                                           all:
                                             - kind: identifier
-                                            - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                            - any:
+                                              - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                              - all:
+                                                - pattern: $AUTH
+                                                - not:
+                                                    inside:
+                                                      any:
+                                                      - kind: function_declaration
+                                                      - kind: function_expression
+                                                      - kind: arrow_function
+                                                      has:
+                                                        field: parameters
+                                                        has:
+                                                          pattern: $AUTH
+                                                          stopBy: end
+                                                      stopBy: end
+                                                - not:
+                                                    inside:
+                                                      kind: statement_block
+                                                      has:
+                                                        kind: lexical_declaration
+                                                        has:
+                                                          kind: variable_declarator
+                                                          has:
+                                                            field: name
+                                                            pattern: $AUTH
+                                                      stopBy: end
+                                                - inside:
+                                                    kind: program
+                                                    has:
+                                                      kind: import_specifier
+                                                      all:
+                                                      - has:
+                                                          field: name
+                                                          regex: ^getServerSession$
+                                                      - has:
+                                                          field: alias
+                                                          pattern: $AUTH
+                                                      - inside:
+                                                          kind: import_statement
+                                                          has:
+                                                            field: source
+                                                            regex: ^(?:"next-auth(?:/next)?"|'next-auth(?:/next)?')$
+                                                          stopBy: end
+                                                      stopBy: end
+                                                    stopBy: end
                                           field: function
                               field: value
                   stopBy: end
@@ -479,6 +524,20 @@ matcher:
               - pattern: if (!$USER.id) $FAIL
               - *id004
               - *id011
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user?.email) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user.email) $FAIL
+              - *id004
+              - *id005
             stopBy: end
 founderImpact: An exported Server Action can run before verifying the caller, letting an anonymous caller delete
   account data.
@@ -693,7 +752,52 @@ matcher:
                                       - has:
                                           all:
                                             - kind: identifier
-                                            - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                            - any:
+                                              - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                              - all:
+                                                - pattern: $AUTH
+                                                - not:
+                                                    inside:
+                                                      any:
+                                                      - kind: function_declaration
+                                                      - kind: function_expression
+                                                      - kind: arrow_function
+                                                      has:
+                                                        field: parameters
+                                                        has:
+                                                          pattern: $AUTH
+                                                          stopBy: end
+                                                      stopBy: end
+                                                - not:
+                                                    inside:
+                                                      kind: statement_block
+                                                      has:
+                                                        kind: lexical_declaration
+                                                        has:
+                                                          kind: variable_declarator
+                                                          has:
+                                                            field: name
+                                                            pattern: $AUTH
+                                                      stopBy: end
+                                                - inside:
+                                                    kind: program
+                                                    has:
+                                                      kind: import_specifier
+                                                      all:
+                                                      - has:
+                                                          field: name
+                                                          regex: ^getServerSession$
+                                                      - has:
+                                                          field: alias
+                                                          pattern: $AUTH
+                                                      - inside:
+                                                          kind: import_statement
+                                                          has:
+                                                            field: source
+                                                            regex: ^(?:"next-auth(?:/next)?"|'next-auth(?:/next)?')$
+                                                          stopBy: end
+                                                      stopBy: end
+                                                    stopBy: end
                                           field: function
                               field: value
                   stopBy: end
@@ -995,6 +1099,20 @@ matcher:
               - pattern: if (!$USER.id) $FAIL
               - *id004
               - *id011
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user?.email) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user.email) $FAIL
+              - *id004
+              - *id005
             stopBy: end
 founderImpact: An exported Server Action can run before verifying the caller, letting an anonymous caller delete
   account data.
@@ -1209,7 +1327,52 @@ matcher:
                                       - has:
                                           all:
                                             - kind: identifier
-                                            - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                            - any:
+                                              - regex: ^(?:auth|getServerSession|verifySession|currentUser)$
+                                              - all:
+                                                - pattern: $AUTH
+                                                - not:
+                                                    inside:
+                                                      any:
+                                                      - kind: function_declaration
+                                                      - kind: function_expression
+                                                      - kind: arrow_function
+                                                      has:
+                                                        field: parameters
+                                                        has:
+                                                          pattern: $AUTH
+                                                          stopBy: end
+                                                      stopBy: end
+                                                - not:
+                                                    inside:
+                                                      kind: statement_block
+                                                      has:
+                                                        kind: lexical_declaration
+                                                        has:
+                                                          kind: variable_declarator
+                                                          has:
+                                                            field: name
+                                                            pattern: $AUTH
+                                                      stopBy: end
+                                                - inside:
+                                                    kind: program
+                                                    has:
+                                                      kind: import_specifier
+                                                      all:
+                                                      - has:
+                                                          field: name
+                                                          regex: ^getServerSession$
+                                                      - has:
+                                                          field: alias
+                                                          pattern: $AUTH
+                                                      - inside:
+                                                          kind: import_statement
+                                                          has:
+                                                            field: source
+                                                            regex: ^(?:"next-auth(?:/next)?"|'next-auth(?:/next)?')$
+                                                          stopBy: end
+                                                      stopBy: end
+                                                    stopBy: end
                                           field: function
                               field: value
                   stopBy: end
@@ -1511,6 +1674,20 @@ matcher:
               - pattern: if (!$USER.id) $FAIL
               - *id004
               - *id011
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION?.user?.email) $FAIL
+              - *id004
+              - *id005
+            stopBy: end
+      - not:
+          follows:
+            all:
+              - pattern: if (!$SESSION.user.email) $FAIL
+              - *id004
+              - *id005
             stopBy: end
 founderImpact: An exported Server Action can run before verifying the caller, letting an anonymous caller delete
   account data.

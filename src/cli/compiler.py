@@ -12,11 +12,22 @@ import json
 import os
 import re
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import yaml
 
-SAFE_LOADER = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+
+class CatalogLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep=deep)
+        if len(mapping) != len(node.value):
+            raise ValueError(f"Duplicate YAML key near line {node.start_mark.line + 1}")
+        return mapping
+
+
+SAFE_LOADER = CatalogLoader
 SAFE_DUMPER = getattr(yaml, 'CSafeDumper', yaml.SafeDumper)
 
 
@@ -127,37 +138,45 @@ def load_catalog(rules_dirs: List[Path] | None = None, include_prototypes: bool 
         
     catalog: Dict[str, Dict[str, Any]] = {}
     
+    required = {"id", "language", "matcher", "category", "severity", "founderImpact",
+                "causalWhy", "prescribedFix", "guardrails"}
     for rdir in rules_dirs:
-        if not rdir.is_dir():
-            continue
-        for fpath in sorted([*rdir.glob('*.yaml'), *rdir.glob('*.yml')]):
-            # Skip multi-document batch drafts if atomic files exist
-            if rdir.name in PROTOTYPE_RULE_DIRS and fpath.name.startswith("volume-") and "batch" in fpath.name:
-                continue
+        learned = rdir.name == LEARNED_RULE_DIR
+        production = learned or rdir.name in CERTIFIED_RULE_DIRS
+        files = _source_files([rdir], include_prototypes)
+        if production and not files:
+            raise ValueError(f"Missing or empty production rule directory: {rdir}")
+        for fpath in files:
             try:
-                with open(fpath, "r", encoding="utf-8") as f:
-                    docs = list(yaml.load_all(f, Loader=SAFE_LOADER))
-                if rdir.name == LEARNED_RULE_DIR and not docs:
-                    raise ValueError('Empty learned rule file')
+                with fpath.open(encoding="utf8") as source:
+                    docs = list(yaml.load_all(source, Loader=SAFE_LOADER))
+                if not docs:
+                    raise ValueError("Empty rule file")
                 for doc in docs:
-                    if rdir.name == LEARNED_RULE_DIR and (
-                            not isinstance(doc, dict) or not isinstance(doc.get('id'), str)):
-                        raise ValueError('Every learned document requires a catalog mapping and ID')
-                    if doc and isinstance(doc, dict) and "id" in doc:
-                        if rdir.name == LEARNED_RULE_DIR:
-                            required = {'id', 'language', 'matcher', 'category', 'severity', 'founderImpact',
-                                        'causalWhy', 'prescribedFix', 'guardrails'}
-                            if (not required <= doc.keys() or not re.fullmatch(r'learned-[A-Za-z0-9_-]+', doc['id'])
-                                    or not isinstance(doc['matcher'], dict) or not doc['matcher'].get('rule')):
-                                raise ValueError('Invalid learned catalog document')
-                        if doc['id'] in catalog:
-                            raise ValueError(f'Duplicate catalog rule ID: {doc["id"]}')
-                        catalog[doc["id"]] = doc
-            except Exception as e:
-                if rdir.name == LEARNED_RULE_DIR:
-                    raise ValueError(f'Cannot load learned rules from {fpath}: {e}') from e
-                print(f"[CATALOG WARN] Failed to parse {fpath.name}: {e}")
-                
+                    if not isinstance(doc, dict) or not isinstance(doc.get("id"), str):
+                        raise ValueError("Expected a rule mapping with a string ID")
+                    rule_id = doc["id"]
+                    if production:
+                        pattern = r"learned-[A-Za-z0-9_-]+" if learned else r"[A-Za-z0-9_-]+"
+                        fix = doc.get("prescribedFix")
+                        if (not required <= doc.keys() or not re.fullmatch(pattern, rule_id)
+                                or any(not isinstance(doc[k], str) or not doc[k].strip()
+                                       for k in ("language", "category", "severity", "founderImpact", "causalWhy"))
+                                or doc["language"].lower() not in {"typescript", "tsx", "javascript", "python", "ruby"}
+                                or not isinstance(doc["guardrails"], dict)
+                                or not isinstance(doc["matcher"], dict)
+                                or not isinstance(doc["matcher"].get("rule"), dict)
+                                or not doc["matcher"]["rule"]
+                                or not isinstance(fix, dict)
+                                or any(not isinstance(fix.get(k), str) or not fix[k].strip()
+                                       for k in ("before", "after"))):
+                            raise ValueError(f"Invalid production rule: {rule_id}")
+                    if rule_id in catalog:
+                        raise ValueError(f"Duplicate catalog rule ID: {rule_id}")
+                    catalog[rule_id] = doc
+            except (OSError, ValueError, yaml.YAMLError) as exc:
+                raise ValueError(f"Cannot load rules from {fpath}: {exc}") from exc
+
     return catalog
 
 
@@ -179,7 +198,71 @@ def _compute_state_hash(catalog: Dict[str, Dict[str, Any]]) -> str:
     return hashlib.sha256(state_str.encode("utf-8")).hexdigest()
 
 
-def compile_rules(
+
+@contextmanager
+def _catalog_guard(directory, timeout=20.0):
+    """Serialize on-demand publishers; OS releases the lock if a writer exits."""
+    directory=Path(directory)
+    directory.mkdir(parents=True,exist_ok=True)
+    lock=directory/".compile.lock"
+    with lock.open("a+b") as handle:
+        if lock.stat().st_size==0:
+            handle.write(b"0")
+            handle.flush()
+        deadline=time.monotonic()+timeout
+        while True:
+            handle.seek(0)
+            try:
+                if os.name=="nt":
+                    import msvcrt
+                    msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                break
+            except (OSError,BlockingIOError):
+                if time.monotonic()>=deadline:
+                    raise TimeoutError("Catalog publication lock timed out")
+                time.sleep(.02)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name=="nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(),msvcrt.LK_UNLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(handle,fcntl.LOCK_UN)
+
+
+def _atomic_text(path, text):
+    path=Path(path)
+    temporary=None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w",encoding="utf8",dir=path.parent,suffix=".tmp",delete=False) as out:
+            temporary=Path(out.name)
+            out.write(text)
+        os.replace(temporary,path)
+    finally:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+
+
+def compile_rules(target_compiled_dir=None,target_sgconfig=None,rules_dirs=None,force=False,
+                  include_prototypes=False,*,metadata_only=False):
+    directory=target_compiled_dir or (PROTOTYPE_COMPILED_DIR if include_prototypes else COMPILED_DIR)
+    config=target_sgconfig or (PROTOTYPE_SG_CONFIG_PATH if include_prototypes else SG_CONFIG_PATH)
+    if metadata_only and not force:
+        sources=_fingerprint(_source_files(rules_dirs,include_prototypes))
+        cached=_read_scanner_cache(directory/".catalog-cache.json",sources,directory,config)
+        if cached is not None:
+            return cached,directory,config
+    with _catalog_guard(directory):
+        return _compile_rules(target_compiled_dir,target_sgconfig,rules_dirs,force,include_prototypes,
+                              metadata_only=metadata_only)
+
+def _compile_rules(
     target_compiled_dir: Path | None = None,
     target_sgconfig: Path | None = None,
     rules_dirs: List[Path] | None = None,
@@ -270,14 +353,16 @@ def compile_rules(
                 sg_rule[key] = doc.get(key, matcher.get(key))
         
         rule_file = compiled_dir / f"{rule_id}.yml"
-        with open(rule_file, "w", encoding="utf-8") as f:
-            yaml.dump(sg_rule, f, sort_keys=False, Dumper=SAFE_DUMPER)
+        _atomic_text(rule_file,yaml.dump(sg_rule,sort_keys=False,Dumper=SAFE_DUMPER))
         bundles.setdefault(lang,[]).append(sg_rule)
 
-    for old_bundle in compiled_dir.glob('.language-*.rule'):
-        old_bundle.unlink()
+    active_bundles={language_bundle(compiled_dir,language) for language in bundles}
     for language,documents in bundles.items():
-        language_bundle(compiled_dir,language).write_text(yaml.dump_all(documents,sort_keys=False,Dumper=SAFE_DUMPER),encoding='utf8')
+        _atomic_text(language_bundle(compiled_dir,language),
+                     yaml.dump_all(documents,sort_keys=False,Dumper=SAFE_DUMPER))
+    for old_bundle in compiled_dir.glob(".language-*.rule"):
+        if old_bundle not in active_bundles:
+            old_bundle.unlink()
             
     # Write sgconfig.yml
     try:
@@ -288,10 +373,8 @@ def compile_rules(
     sg_config = {
         "ruleDirs": [str(rel_rule_dir).replace("\\", "/")]
     }
-    with open(sgconfig_path, "w", encoding="utf-8") as f:
-        yaml.dump(sg_config, f, sort_keys=False, Dumper=SAFE_DUMPER)
-        
-    hash_file.write_text(state_hash, encoding="utf-8")
+    _atomic_text(sgconfig_path,yaml.dump(sg_config,sort_keys=False,Dumper=SAFE_DUMPER))
+    _atomic_text(hash_file,state_hash)
     if metadata_only:
         if sources != _fingerprint(_source_files(rules_dirs, include_prototypes)):
             raise OSError('Rule sources changed during compilation; retry the scan')

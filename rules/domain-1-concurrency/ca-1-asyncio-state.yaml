@@ -13,9 +13,13 @@ matcher:
         selector: expression_statement
     - inside:
         all:
-        - pattern:
-            context: "async def $FUNC($$$PARAMS):\n    $$$BODY"
-            selector: function_definition
+        - any:
+          - pattern:
+              context: "async def $FUNC($$$PARAMS):\n    $$$BODY"
+              selector: function_definition
+          - pattern:
+              context: "async def $FUNC($$$PARAMS) -> $RET:\n    $$$BODY"
+              selector: function_definition
         - has:
             pattern: global $STATE
             stopBy:
