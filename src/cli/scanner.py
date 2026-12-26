@@ -561,10 +561,12 @@ class ZeroNitScanner:
         accepted=[]
         class_b_candidates=set()
         stream_candidates=set()
+        listener_candidates=set()
         for name in str_paths:
             problem=('Scan analysis timeout exhausted' if time.perf_counter()>=self._analysis_deadline
                      else source_problem(Path(name),class_b_candidates=class_b_candidates,
-                                         stream_candidates=stream_candidates))
+                                         stream_candidates=stream_candidates,
+                                         listener_candidates=listener_candidates))
             if problem:
                 warning=f'Source skipped {name}: {problem}'
                 LOGGER.warning('%s',warning)
@@ -626,7 +628,7 @@ class ZeroNitScanner:
                 raw_matches=[m for m in original_matches if m['file'] not in repairs]+restored
                 analyzed_files.difference_update(rejected)
             repaired_sources.update({name:pair for name,pair in repairs.items() if name not in rejected and
-                                     (name in class_b_candidates or name in stream_candidates)})
+                                     (name in class_b_candidates or name in stream_candidates or name in listener_candidates)})
             if error:
                 elapsed = (time.perf_counter() - start_time) * 1000
                 return ScanResult(
@@ -694,19 +696,26 @@ class ZeroNitScanner:
                 all_skipped.append(warning)
                 class_b_errors.append(warning)
 
-        ownership_errors = []
-        for filename in sorted(analyzed_files.intersection(stream_candidates)):
+        ownership_errors = {}
+        ownership_work = [(name, 'stream') for name in analyzed_files.intersection(stream_candidates)]
+        ownership_work += [(name, 'listener') for name in analyzed_files.intersection(listener_candidates)]
+        for filename, family in sorted(ownership_work):
             path = Path(filename)
             try:
                 if time.perf_counter() >= self._analysis_deadline:
-                    raise TimeoutError('Scan analysis timeout exhausted before stream ownership verification')
-                from .stream_ownership import analyze_file as analyze_ownership
+                    raise TimeoutError('Scan analysis timeout exhausted before ownership verification')
+                if family == 'stream':
+                    from .stream_ownership import analyze_file as analyze_ownership
+                    document = self.catalog['leak-2-unclosed-stream-descriptor-typescript']
+                else:
+                    from .listener_ownership import analyze_file as analyze_ownership
+                    document = self.catalog['leak-3-event-listener-leak-typescript']
                 raw = path.read_bytes()
                 repair = repaired_sources.get(filename)
                 if repair and raw != repair[0]:
-                    raise ValueError('Source changed before stream ownership verification')
+                    raise ValueError('Source changed before ownership verification')
                 promoted = analyze_ownership(
-                    path, self.ast_grep_cmd, self.catalog['leak-2-unclosed-stream-descriptor-typescript'],
+                    path, self.ast_grep_cmd, document,
                     self._native_timeout(), syntax_source=repair[1] if repair else None,
                 )
                 if repair or raw.startswith(b'\xef\xbb\xbf'):
@@ -714,10 +723,10 @@ class ZeroNitScanner:
                         _restore_source_match(match, raw)
                 all_raw_matches.extend(promoted)
             except Exception as file_error:
-                warning = f'Stream ownership skipped {path}: {file_error}'
+                warning = f'{family.title()} ownership skipped {path}: {file_error}'
                 LOGGER.warning('%s', warning)
                 all_skipped.append(warning)
-                ownership_errors.append(warning)
+                ownership_errors.setdefault(family.title(), []).append(warning)
 
         # Canonical preorder preserves the native outer expression when nested
         # matches share a start, independent of parallel file arrival order.
@@ -790,7 +799,8 @@ class ZeroNitScanner:
         if class_b_errors:
             errors.append("Class B exception verification incomplete: " + "; ".join(class_b_errors))
         if ownership_errors:
-            errors.append("Stream ownership verification incomplete: " + "; ".join(ownership_errors))
+            for family, warnings in sorted(ownership_errors.items()):
+                errors.append(f"{family} ownership verification incomplete: " + "; ".join(warnings))
         if all_skipped and not (class_b_errors or ownership_errors):
             errors.append("Source verification incomplete; see skippedFiles")
         return ScanResult(
