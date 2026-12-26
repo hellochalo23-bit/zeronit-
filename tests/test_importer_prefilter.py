@@ -5,8 +5,10 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
-from src.cli.frame_imports import ImportProof
+from src.cli import frame_imports
+from src.cli.frame_imports import ImportProof, FrameProbeError
 from src.cli.scanner import ZeroNitScanner
 
 
@@ -14,6 +16,44 @@ class ImporterPrefilter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.command = ZeroNitScanner._resolve_ast_grep_command()
+
+    def test_importer_can_finish_slow_selection_within_the_callers_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            subprocess.run(
+                ["git", "init", "-q", str(root)], check=True, capture_output=True
+            )
+            target = root / "Client.tsx"
+            target.write_text(
+                "export default function Client(){return window.location.href;}",
+                encoding="utf8",
+            )
+            (root / "entry.tsx").write_text(
+                'import dynamic from "next/dynamic";const C=dynamic(()=>import("./Client"),{ssr:false});',
+                encoding="utf8",
+            )
+            real_read = Path.read_bytes
+            for timeout in (40, 10):
+                clock = [100.0]
+                delayed = [False]
+
+                def slow_read(path):
+                    raw = real_read(path)
+                    if path == target and not delayed[0]:
+                        delayed[0] = True
+                        clock[0] += 20
+                    return raw
+
+                with patch.object(
+                    frame_imports, "time", SimpleNamespace(monotonic=lambda: clock[0])
+                ):
+                    proof = ImportProof(root, self.command, timeout)
+                    with patch.object(Path, "read_bytes", slow_read):
+                        if timeout == 40:
+                            self.assertTrue(proof.client_only(target))
+                        else:
+                            with self.assertRaises(FrameProbeError):
+                                proof.client_only(target)
 
     def test_only_substring_noise_is_removed_from_the_native_inventory(self):
         cases = {

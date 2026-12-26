@@ -16,6 +16,27 @@ from src.cli.scanner import ScanResult, ZeroNitScanner
 
 
 class ReliabilityTests(unittest.TestCase):
+    def test_full_scan_has_headroom_and_explicit_timeout_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for arguments, expected in (([], 300.0), (["--timeout", "7"], 7.0)):
+                with patch("zeronit.ZeroNitScanner") as scanner:
+                    scanner.return_value.scan_paths.return_value = ScanResult()
+                    scanner.return_value.scope = "backend"
+                    code, _, _ = self.cli("scan", tmp, "--json", *arguments)
+                    self.assertEqual(code, 0)
+                    self.assertEqual(scanner.call_args.kwargs["timeout"], expected)
+
+    def test_analysis_rejects_nonpositive_or_nonfinite_time_budgets_before_io(self):
+        from src.cli.frame_imports import ImportProof
+        for timeout in (0, -1, float("nan"), float("inf")):
+            with self.subTest(timeout=timeout):
+                with patch("src.cli.scanner.compile_rules", side_effect=AssertionError("unexpected compilation")):
+                    with self.assertRaises(ValueError):
+                        ZeroNitScanner(timeout=timeout)
+                with patch("src.cli.frame_imports.supported_files", side_effect=AssertionError("unexpected inventory")):
+                    with self.assertRaises(ValueError):
+                        ImportProof(Path("."), [], timeout)
+
     def cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with patch.object(sys, "argv", ["zeronit", *args]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

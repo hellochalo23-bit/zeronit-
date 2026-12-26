@@ -64,7 +64,7 @@ def cmd_rules(args: argparse.Namespace) -> int:
     return 0
 
 
-FULL_SCAN_TIMEOUT = 180.0
+FULL_SCAN_TIMEOUT = 300.0
 
 
 def cmd_scan(args: argparse.Namespace) -> int:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import math
 import re
 import shutil
 import stat
@@ -180,6 +181,8 @@ class ZeroNitScanner:
     def __init__(self, force_compile: bool = False, timeout: float = DEFAULT_TIMEOUT_SECONDS,
                  *, strict_defensive_policy: bool = False, include_prototypes: bool = False,
                  scope: str = "all", policy_roots=None, inventory_root=None) -> None:
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('Source-analysis time budget must be finite and positive')
         # The CLI knows its target before catalog construction. Run Git while
         # parsed rules and native match buffers are absent from the process.
         self._initial_policies={}

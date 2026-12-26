@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import time
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -70,13 +71,17 @@ class FrameProbeError(RuntimeError):
 
 class ImportProof:
     def __init__(self, root, command, timeout, *, inventory=None):
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('Importer time budget must be finite and positive')
         self.root, self.command, self.timeout = root, command, timeout
         self.packages, self.configs, self.entries = {}, {}, {}
         self.package_exports = set()
         self.next_roots = set()
         self.incomplete = False
         self.probes = 0
-        self.deadline = time.monotonic() + min(timeout, 15)
+        # The caller already owns a finite overall deadline. A second fixed
+        # cutoff can discard an otherwise affordable repository proof on a slow PC.
+        self.deadline = time.monotonic() + timeout
         inventory = {} if inventory is None else inventory
         # Populate only the raw Git listing. Re-enumerating supported_files here
         # used to repeat thousands of is_file/relative_to checks from scan scope.
