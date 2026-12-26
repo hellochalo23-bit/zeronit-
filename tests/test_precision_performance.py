@@ -221,7 +221,7 @@ class PrecisionPerformance(unittest.TestCase):
 
     def test_framework_route_importers_are_implicit(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);subprocess.run(['git','init','-q',directory],check=True,capture_output=True)
+            root=Path(directory).resolve();subprocess.run(['git','init','-q',directory],check=True,capture_output=True)
             (root/'package.json').write_text(json.dumps({'name':'route-fixture','dependencies':{'next':'14.2.0'}}))
             for relative,expected in [('pages/Client.tsx',False),('app/shop/page.tsx',False),('components/Client.tsx',True)]:
                 with self.subTest(relative=relative):
@@ -234,7 +234,7 @@ class PrecisionPerformance(unittest.TestCase):
 
     def test_all_importers_must_prove_client_only(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
+            root=Path(directory).resolve()
             subprocess.run(['git','init','-q',str(root)],check=True,capture_output=True)
             target=root/'Client.tsx'
             target.write_text('import React from "react"; export function Client(){return window.location.href;}')
