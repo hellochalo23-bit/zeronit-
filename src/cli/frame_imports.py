@@ -23,6 +23,7 @@ from .scan_scope import supported_files, repository_root, WALK_EXCLUDES
 
 EXTENSIONS = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs')
 IMPORT_CALL = re.compile(rb'\bimport(?:\s|/\*[\s\S]*?\*/|//[^\n]*\n)*\(')
+REQUIRE_WORD = re.compile(rb'\brequire\b')
 MODULE_VALUE = re.compile(rb'''\bmodule\b(?=[^\w./"']|/(?=[/*])|$)''')
 SPACE = rb'(?:\s|/\*[\s\S]*?\*/|//[^\n]*\n)*'
 ESCAPED = re.compile(rb'\b(?:from|import'+SPACE+rb'\(?|require'+SPACE+rb'\()'+SPACE+
@@ -294,7 +295,7 @@ class ImportProof:
             # and opaque imports always reach the AST probe, even without a name hit.
             lower=raw.lower()
             escaped=b'\\' in raw and any(b'\\' in m[1] for m in ESCAPED.finditer(raw))
-            if escaped or IMPORT_CALL.search(raw) or b'require' in raw or b'createRequire' in raw or MODULE_VALUE.search(raw) or b'\\u' in raw or any(needle in lower for needle in needles):
+            if escaped or IMPORT_CALL.search(raw) or REQUIRE_WORD.search(raw) or b'createRequire' in raw or MODULE_VALUE.search(raw) or b'\\u' in raw or any(needle in lower for needle in needles):
                 selected.append(file)
         queries=[]
         for language in ('typescript','tsx','javascript'):
