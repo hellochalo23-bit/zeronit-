@@ -102,6 +102,46 @@ matcher:
       - pattern: const $CLIENT = await $POOL.connect($$$ARGS);
       - pattern: let $CLIENT = await $POOL.connect($$$ARGS);
       - pattern: var $CLIENT = await $POOL.connect($$$ARGS);
+    # Exact local guard idiom: no intervening work, escaped flag access, eval,
+    # destructuring or checkout callback can bypass the known-false flag.
+    - not:
+        inside:
+          all:
+          - pattern:
+              context: |-
+                async function probe() {
+                  const $CLIENT = await $POOL.connect();
+                  let $FLAG = false;
+                  try { $$$WORK } finally {
+                    if (!$FLAG) { $FLAG = true; $CLIENT.release(); }
+                  }
+                }
+              selector: statement_block
+          - has:
+              all:
+              - kind: identifier
+              - pattern: $POOL
+              stopBy: end
+          - not:
+              has:
+                kind: try_statement
+                has:
+                  field: body
+                  has:
+                    any:
+                    - all:
+                      - kind: identifier
+                      - pattern: $FLAG
+                    - all:
+                      - kind: identifier
+                      - regex: ^eval$
+                    - all:
+                      - kind: identifier
+                      - regex: '\\'
+                    - kind: object_pattern
+                    - kind: array_pattern
+                    stopBy: end
+                stopBy: neighbor
     - not:
         precedes:
           any:
@@ -221,7 +261,10 @@ guardrails:
   - Preserve request signatures, query behavior and exception propagation.
   - Do not return a lease twice or transfer ownership without review.
   scope: 'Class A syntax candidate: direct const/let/var await pool.connect() or pool.getconn()
-    assignments; immediately following try/finally or try/catch/finally only. with
+    assignments; immediately following try/finally or try/catch/finally suppression.
+    Also recognizes the exact zero-argument identifier-pool checkout, local let false flag,
+    try/finally idempotent release block when its work contains no flag reference,
+    escaped identifier, eval or destructuring. Other intervening declarations and guard shapes remain candidates. with
     pool.connection() context-manager idioms are outside direct checkout matching,
     with safety dependent on the actual provider. No inter-procedural call graphs,
     aliases, wrapper ownership, asyncpg acquire, or exception analysis of preceding
