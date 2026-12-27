@@ -150,7 +150,7 @@ def extract_inline_comments(
         line = int(sem.get("line") or 0)
         if not path or line < 1:
             continue
-        parts = [f"**ZeroNit Verified Outage**: {sem.get('description', '')}"]
+        parts = [f"**ZeroNit Model-Confirmed Defect**: {sem.get('description', '')}"]
         patch = sem.get("suggested_patch") or {}
         if patch.get("verified_patch") and isinstance(patch.get("replacement_code"), str):
             start_l = int(patch.get("start_line") or line)

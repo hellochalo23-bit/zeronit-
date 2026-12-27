@@ -106,7 +106,9 @@ class TestCodeRabbitParityFeatures(unittest.TestCase):
         self.assertEqual(uri, "src/db/query.ts")
 
     def test_clean_markdown_report_stays_concise_and_cringe_free(self):
-        md = format_markdown_report({"deep_review": True, "scan": {"clean": True, "matches": []}, "semantic_reviews": []})
+        md = format_markdown_report({"deep_review": True, "scan": {"clean": True, "matches": []}, "semantic_reviews": [{"semantic": {
+            "verified_outage": False, "verdict": "FALSE_POSITIVE", "findings": [],
+        }}]})
         self.assertIn("ZeroNit Review — Clean", md)
         self.assertIn("0 verified outage defects", md)
 

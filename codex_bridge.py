@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 from src.cli.process_runner import run_captured,persist_process_trace
+from src.cli.review_state import with_review_summary
 
 ROOT = Path(__file__).resolve().parent
 SCAN = ROOT / 'zeronit.py'
@@ -936,6 +937,7 @@ def review(path, scope, diff, stateless, deep_review=False, trace_dir=None, *,
     if stateless and allow_disk_exploration:raise BridgeError('Stateless review cannot explore disk')
     context=range_context(path,base_ref,head_ref or 'HEAD') if base_ref else None
     ast_leads=None
+    candidate_contexts=None
     if context:
         with tempfile.TemporaryDirectory(prefix='zeronit-snapshot-') as directory:
             snapshot=Path(directory)
@@ -956,6 +958,19 @@ def review(path, scope, diff, stateless, deep_review=False, trace_dir=None, *,
                 g_backend=GitBackend(_git_for_ground, context['head_commit'])
             head_rel_files=[f['file'] for f in context['files'] if f['state']=='head' and f.get('context_role')!='imported_context' and Path(f['file']).suffix in ('.ts','.tsx','.js','.jsx','.py','.rb','.mjs','.cjs')]
             ast_leads=_extract_ast_findings(data.get('matches',[]),snapshot_root=snapshot,grounding_backend=g_backend,changed_rel_files=head_rel_files)
+            # Read snippets while the immutable head snapshot still exists. Reports
+            # must retain repository coordinates after that temporary tree is gone.
+            candidate_contexts=[]
+            normalized_matches=[]
+            for match in data.get('matches',[]):
+                candidate=context_for(match)
+                try:
+                    relative=Path(match['file']).resolve().relative_to(snapshot.resolve()).as_posix()
+                except (KeyError, ValueError) as error:
+                    raise BridgeError('Snapshot finding is outside the reviewed source') from error
+                candidate_contexts.append(dict(candidate,file=relative))
+                normalized_matches.append(dict(match,file=relative))
+            data['matches']=normalized_matches
     else: _, data = scan(path, scope, diff)
     if deep_review:
         context = context or deep_context(path,diff)
@@ -1042,14 +1057,16 @@ def review(path, scope, diff, stateless, deep_review=False, trace_dir=None, *,
                 )
             for idx, patch_info in patch_map.items():
                 semantic['findings'][idx]['suggested_patch'] = patch_info
-        return {'scan':data,'semantic_reviews':[{'semantic':semantic}], 'deep_review':True,
+        return with_review_summary({'scan':data,'semantic_reviews':[{'semantic':semantic}], 'deep_review':True,
+                'review_mode':'deep',
                 'stage1_provider': stage1_provider,
                 'stage1_model': HYDROGEN_MODEL if stage1_provider == 'hydrogen' else CODEX_MODEL,
                 'stateless_context_only':not allow_disk_exploration,
                 'gemini_verifier': verifier_verdict,
-                'commit_range':{'base':context.get('base_commit'),'head':context.get('head_commit')} if base_ref else None}
-    if not data['matches']: return {'scan':data, 'semantic_reviews':[]}
-    contexts = [context_for(m) for m in data['matches']]
+                'commit_range':{'base':context.get('base_commit'),'head':context.get('head_commit')} if base_ref else None})
+    commit_range={'base':context.get('base_commit'),'head':context.get('head_commit')} if base_ref else None
+    if not data['matches']: return with_review_summary({'scan':data, 'semantic_reviews':[], 'review_mode':'candidate', 'commit_range':commit_range})
+    contexts = candidate_contexts if candidate_contexts is not None else [context_for(m) for m in data['matches']]
     changes = context or (diff_context(path) if diff else None)
     reviews = []
     with tempfile.TemporaryDirectory(prefix='zeronit-context-') as temp:
@@ -1069,8 +1086,9 @@ def review(path, scope, diff, stateless, deep_review=False, trace_dir=None, *,
                 reviews.append({'candidate':context,'semantic':invoke(prompt, SCHEMA, cwd, 'read-only')})
         finally:
             _ACTIVE_STAGE1_PROVIDER.reset(token)
-    return {'scan':data,'semantic_reviews':reviews, 'stateless_context_only':not allow_disk_exploration,
-            'changes':changes}
+    return with_review_summary({'scan':data,'semantic_reviews':reviews, 'review_mode':'candidate',
+            'stateless_context_only':not allow_disk_exploration,
+            'changes':changes, 'commit_range':commit_range})
 
 def fingerprint(path):
     path = Path(path)
