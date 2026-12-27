@@ -124,7 +124,9 @@ class FrameworkRepairs(unittest.TestCase):
             calls.append(command)
             if len(calls)<=2:
                 kwargs["stdout"].write(b"discard this failed output")
-                return subprocess.CompletedProcess(command,3221226505,None,b"memory allocation of 1572864 bytes failed")
+                message=(b"memory allocation of 1572864 bytes failed" if len(calls)==1
+                         else b"thread '<unknown>' has overflowed its stack")
+                return subprocess.CompletedProcess(command,3221226505,None,message)
             return original(command,**kwargs)
         source='async function run(items){items.forEach(async n=>{await save(n);}); knex.raw("SELECT * FROM t WHERE id="+input);}'
         with patch.object(module,"run_native",side_effect=constrained):

@@ -358,7 +358,9 @@ class ZeroNitScanner:
                     start = output.tell()
                     result = run_native(command+paths, stdout=output, stderr=subprocess.PIPE,
                                         cwd=cwd, timeout=self._native_timeout())
-                    if (result.returncode not in (0,1) and b"memory allocation of " in result.stderr
+                    if (result.returncode not in (0,1)
+                            and any(message in result.stderr for message in
+                                    (b"memory allocation of ", b"has overflowed its stack"))
                             and len(paths) == 1 and len(documents) > 1):
                         # Discard output from the failed process. Every rule and syntax
                         # query is evaluated once across successful, disjoint partitions.

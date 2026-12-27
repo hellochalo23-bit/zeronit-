@@ -9,10 +9,9 @@ from pathlib import Path
 import time
 
 from .ownership_syntax import OwnershipSyntax, query_syntax, span, contains, field
+from .ownership_transport import materialize
+from .ownership_limits import MAX_SOURCE, MAX_OUTPUT, MAX_NODES
 
-MAX_SOURCE = 64_000
-MAX_OUTPUT = 2_000_000
-MAX_NODES = 2048
 
 
 def _syntax(source, command, deadline):
@@ -418,7 +417,7 @@ class ListenerOwnership(OwnershipSyntax):
                         continue
                     result.append(
                         dict(
-                            handoff,
+                            materialize(handoff),
                             file=str(path),
                             ruleId=document["id"],
                             severity="warning",

@@ -12,7 +12,7 @@ def run_captured(command, *, cwd=None, input_text=None, timeout=300, env=None):
     """Wait on the process, never on inherited stdout/stderr pipe EOF.
 
     Windows children enter a kill-on-close lifetime job before resuming. This
-    job has no memory limit; scan children still install their own60MB job.
+    job has no memory limit; scan children still install their own resource job.
     """
     started=time.perf_counter();process=None;kernel=job=None;timed_out=False;cleanup_error=None
     with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:

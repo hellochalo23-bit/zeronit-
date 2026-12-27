@@ -1,6 +1,7 @@
 """Bounded native-AST syntax shared by Node resource-ownership stages."""
 
 import ast
+from contextlib import ExitStack
 from functools import partial
 import json
 from pathlib import Path
@@ -8,8 +9,9 @@ import re
 import subprocess
 import tempfile
 import time
-from .resource_budget import native_directory, run_native
+from .resource_budget import native_directory, run_native, NativeOutputLimitError
 from .ownership_index import RowIndex, span
+from .ownership_transport import RecordPacker
 
 FUNCTIONS = (
     "function_declaration",
@@ -35,62 +37,72 @@ def _check_deadline(deadline):
 
 
 def _native(source, command, rules, deadline, max_output, max_nodes):
-    with (
-        native_directory(prefix="zeronit-owner-") as directory,
-        tempfile.TemporaryFile() as output,
-    ):
+    # Finish native children before retaining decoded rows in the CLI's shared
+    # memory job. Independent rules may be retried separately; the source is
+    # always whole, so module-wide ambiguity and mutation evidence stays visible.
+    with ExitStack() as stack:
+        directory = stack.enter_context(native_directory(prefix="zeronit-owner-"))
         config = Path(directory) / "proof.yml"
-        config.write_text(
-            "\n---\n".join(
-                json.dumps(
-                    dict(id=name, language="typescript", severity="hint", rule=rule)
+        outputs = []
+        total = 0
+
+        def collect(batch):
+            nonlocal total
+            output = stack.enter_context(tempfile.TemporaryFile())
+            config.write_text(
+                "\n---\n".join(
+                    json.dumps(dict(id=name, language="typescript", severity="hint", rule=rule))
+                    for name, rule in batch
+                ),
+                encoding="utf8",
+            )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Node ownership deadline exceeded")
+            try:
+                result = run_native(
+                    [*command, "scan", "--rule", str(config), "--stdin",
+                     "--json=stream", "--threads", "1"],
+                    input=source,
+                    stdout=output,
+                    stderr=subprocess.PIPE,
+                    timeout=remaining,
+                    output_limit=min(max_output, 16_000_000),
                 )
-                for name, rule in rules
-            ),
-            encoding="utf8",
-        )
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError("Node ownership deadline exceeded")
-        result = run_native(
-            [
-                *command,
-                "scan",
-                "--rule",
-                str(config),
-                "--stdin",
-                "--json=stream",
-                "--threads",
-                "1",
-            ],
-            input=source,
-            stdout=output,
-            stderr=subprocess.PIPE,
-            timeout=remaining,
-        )
-        if (
-            result.returncode not in (0, 1)
-            or result.stderr
-            or result.returncode == 1
-            and output.tell() == 0
-        ):
-            raise ValueError("Node ownership native query incomplete")
-        if output.tell() > max_output:
-            raise ValueError("Node ownership AST output budget exceeded")
-        output.seek(0)
+                if (result.returncode not in (0, 1) or result.stderr
+                    or result.returncode == 1 and output.tell() == 0):
+                    raise NativeOutputLimitError("Node ownership native query incomplete")
+            except NativeOutputLimitError:
+                output.close()
+                if len(batch) == 1:
+                    raise
+                middle = len(batch) // 2
+                collect(batch[:middle])
+                collect(batch[middle:])
+                return
+            total += output.tell()
+            if total > max_output:
+                raise ValueError("Node ownership AST output budget exceeded")
+            output.seek(0)
+            outputs.append(output)
+
+        collect(rules)
+        packer = RecordPacker(source)
         rows = []
-        for line in output:
-            row = json.loads(line)
-            if (
-                not isinstance(row, dict)
-                or not {"ruleId", "range", "text"} <= row.keys()
-            ):
-                raise ValueError("Malformed Node ownership AST response")
-            if row["ruleId"] == "error":
-                raise ValueError("Node ownership source syntax incomplete")
-            rows.append(row)
-            if len(rows) > max_nodes:
-                raise ValueError("Node ownership AST node budget exceeded")
+        roles = {name for name, _ in rules}
+        for output in outputs:
+            for line in output:
+                if len(rows) % 128 == 0:
+                    _check_deadline(deadline)
+                row = json.loads(line)
+                if (not isinstance(row, dict) or not {"ruleId", "range", "text"} <= row.keys()
+                    or row["ruleId"] not in roles):
+                    raise ValueError("Malformed Node ownership AST response")
+                if row["ruleId"] == "error":
+                    raise ValueError("Node ownership source syntax incomplete")
+                if len(rows) >= max_nodes:
+                    raise ValueError("Node ownership AST node budget exceeded")
+                rows.append(packer.pack(row))
         return rows
 
 

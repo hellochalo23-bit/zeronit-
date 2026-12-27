@@ -8,6 +8,7 @@ import ast
 from dataclasses import dataclass, replace
 
 from .ownership_syntax import _fields, span, field, contains
+from .ownership_transport import materialize
 
 MAX_PATHS = 512
 MAX_DEPTH = 32
@@ -732,7 +733,7 @@ class DisposerFlow:
                 )
                 result.append(
                     dict(
-                        handoff,
+                        materialize(handoff),
                         file=str(path),
                         ruleId=document["id"],
                         severity="warning",

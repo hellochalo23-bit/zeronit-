@@ -4,6 +4,8 @@ from bisect import bisect_left, bisect_right
 
 
 def span(row):
+    if hasattr(row, "byte_span"):
+        return row.byte_span
     value = row["range"]["byteOffset"]
     return value["start"], value["end"]
 

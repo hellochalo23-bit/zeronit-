@@ -5,8 +5,10 @@ import tempfile
 import time
 from contextlib import contextmanager
 
-MAX_JOB_COMMIT_BYTES = 60_000_000
-MAX_NATIVE_COMMIT_BYTES = 25_000_000
+# Measured 200KB ownership inputs exceed the old 25MB native allowance even
+# with one rule. These ceilings admit that work; they do not reserve this RAM.
+MAX_JOB_COMMIT_BYTES = 96_000_000
+MAX_NATIVE_COMMIT_BYTES = 64_000_000
 _job = None
 
 
@@ -97,33 +99,66 @@ def _resume_created_process(kernel,pid):
         raise OSError('Cannot locate suspended native process thread')
     finally:kernel.CloseHandle(snapshot)
 
-def run_native(*args,input=None,capture_output=False,timeout=None,check=False,**kwargs):
+class NativeOutputLimitError(ValueError):
+    pass
+
+
+def _communicate_bounded(process, input, timeout, output, limit):
+    """Bound file-backed output while the child runs, with a finite deadline."""
+    deadline = time.monotonic() + timeout
+    while True:
+        if os.fstat(output.fileno()).st_size > limit:
+            raise NativeOutputLimitError('Node ownership AST output budget exceeded')
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        try:
+            result = process.communicate(input, timeout=min(.02, remaining))
+            if os.fstat(output.fileno()).st_size > limit:
+                raise NativeOutputLimitError('Node ownership AST output budget exceeded')
+            return result
+        except subprocess.TimeoutExpired:
+            # communicate retains its unfinished input/output state between calls.
+            input = None
+
+
+def run_native(*args,input=None,capture_output=False,timeout=None,check=False,output_limit=None,**kwargs):
     """subprocess.run contract with a pre-resume native-process budget on CLI.
 
     Library callers retain their host policy. CLI children receive a lower cap
     because an observed failed native allocation can transiently inflate the
     parent job peak above its configured limit.
     """
-    if os.name!='nt' or _job is None:
+    capped = os.name == 'nt' and _job is not None
+    if output_limit is not None:
+        output = kwargs.get('stdout')
+        if output is None or not hasattr(output, 'fileno') or timeout is None or timeout <= 0 or output_limit <= 0:
+            raise ValueError('Bounded native output requires a file, positive limit and timeout')
+    if not capped and output_limit is None:
         return subprocess.run(*args,input=input,capture_output=capture_output,timeout=timeout,check=check,**kwargs)
-    import ctypes as C
-    from ctypes import wintypes as W
+    if capped:
+        import ctypes as C
+        from ctypes import wintypes as W
     if input is not None:
         if 'stdin' in kwargs:raise ValueError('stdin and input are mutually exclusive')
         kwargs['stdin']=subprocess.PIPE
     if capture_output:
         if 'stdout' in kwargs or 'stderr' in kwargs:raise ValueError('capture_output conflicts with stdout/stderr')
         kwargs.update(stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    kwargs['creationflags']=kwargs.get('creationflags',0)|4  # CREATE_SUSPENDED
-    kernel,job=_create_memory_job(MAX_NATIVE_COMMIT_BYTES,0x100)
+    kernel=job=None
+    if capped:
+        kwargs['creationflags']=kwargs.get('creationflags',0)|4  # CREATE_SUSPENDED
+        kernel,job=_create_memory_job(MAX_NATIVE_COMMIT_BYTES,0x100)
     process=None
     try:
         process=subprocess.Popen(*args,**kwargs)
-        if not kernel.AssignProcessToJobObject(job,W.HANDLE(int(process._handle))):
-            raise C.WinError(C.get_last_error())
-        _resume_created_process(kernel,process.pid)
+        if capped:
+            if not kernel.AssignProcessToJobObject(job,W.HANDLE(int(process._handle))):
+                raise C.WinError(C.get_last_error())
+            _resume_created_process(kernel,process.pid)
         try:
-            stdout,stderr=process.communicate(input,timeout=timeout)
+            stdout,stderr=(_communicate_bounded(process,input,timeout,output,output_limit)
+                           if output_limit is not None else process.communicate(input,timeout=timeout))
         except BaseException:
             process.kill();process.communicate();raise
         result=subprocess.CompletedProcess(process.args,process.returncode,stdout,stderr)
@@ -132,4 +167,4 @@ def run_native(*args,input=None,capture_output=False,timeout=None,check=False,**
     finally:
         if process is not None and process.poll() is None:
             process.kill();process.wait()
-        kernel.CloseHandle(job)
+        if job is not None:kernel.CloseHandle(job)

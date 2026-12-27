@@ -203,8 +203,8 @@ class ListenerOwnership(unittest.TestCase):
                 self.assertEqual(result.exit_code, 2)
                 self.assertIn("budget exceeded", result.error_message)
 
-    def test_source_bound_is_a_coverage_boundary(self):
-        self.assertEqual(self.scan(BROKEN + "\n/*" + "x" * 64_000 + "*/"), [])
+    def test_large_comment_preserves_handoff_coverage(self):
+        self.assertEqual(len(self.scan(BROKEN + "\n/*" + "x" * 64_000 + "*/")), 1)
 
     def test_existing_rule_policy_applies_to_additional_leads(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -28,6 +28,10 @@ jobs:
           pip install pyyaml
           npm install -g @ast-grep/cli@0.51.0
 
+      - name: Verify ownership transport on Linux
+        if: ${{ hashFiles('tests/test_ownership_transport.py') != '' }}
+        run: python -B -m unittest discover -s tests -p test_ownership_transport.py -v
+
       - name: Resolve ZeroNit Engine
         run: |
           if [ -f "zeronit.py" ]; then

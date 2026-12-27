@@ -182,8 +182,8 @@ class StreamOwnership(unittest.TestCase):
                 )
                 self.assertEqual(len(result.skipped_files), 1)
 
-    def test_source_bound_does_not_expand_the_contract(self):
-        self.assertEqual(self.scan(BROKEN + "\n/*" + "x" * 64_000 + "*/"), [])
+    def test_large_comment_preserves_handoff_coverage(self):
+        self.assertEqual(len(self.scan(BROKEN + "\n/*" + "x" * 64_000 + "*/")), 1)
 
     def test_existing_rule_policy_applies_to_handoff_findings(self):
         with tempfile.TemporaryDirectory() as tmp:
