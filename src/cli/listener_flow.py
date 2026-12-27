@@ -100,12 +100,9 @@ class State:
 class DisposerFlow:
     def __init__(self, syntax):
         self.s = syntax
-        self.roles = {
-            role: {span(row): row for row in rows} for role, rows in syntax.rows.items()
-        }
 
     def role(self, name, row):
-        return self.roles.get(name, {}).get(span(row))
+        return self.s.at(name, row, last=True)
 
     def bounded(self, states):
         self.s.check_deadline()
@@ -120,7 +117,7 @@ class DisposerFlow:
     def mentions(self, row, name):
         return any(
             contains(row, value) and value["text"] == name
-            for value in self.s.rows.get("id", [])
+            for value in self.s.within("id", row)
         )
 
     def local_bindings(self, function, name):
@@ -599,8 +596,7 @@ class DisposerFlow:
         ):
             return []
         result = []
-        functions = self.s.rows.get("fn", [])
-        for helper in functions:
+        for helper in self.s.helper_candidates(("on", "addListener")):
             self.s.check_deadline()
             name = field(helper, "name")["text"]
             if not self.s.module_level(helper) or self.s.bindings(name) != [
@@ -615,7 +611,7 @@ class DisposerFlow:
             if contract is None or len(contract[0]) != 2:
                 continue
             shared = dict(self.s.shared_emitters(name, allow_emit=True))
-            for caller in functions:
+            for caller in self.s.calling_functions(name):
                 if caller is helper or not self.s.module_level(caller):
                     continue
                 statements = self.s.statements(field(caller, "body"))
@@ -650,7 +646,7 @@ class DisposerFlow:
                 if any(
                     any(
                         contains(write, r) and r["text"] in names
-                        for r in self.s.rows.get("id", [])
+                        for r in self.s.within("id", write)
                     )
                     for write in self.s.rows.get("write", [])
                     if contains(caller, write)
@@ -667,7 +663,7 @@ class DisposerFlow:
                         for role in ("fn", "lambda", "function-expr", "flow-method")
                         for fn in self.s.rows.get(role, [])
                     )
-                    for call in self.s.rows.get("call", [])
+                    for call in self.s.within("call", caller)
                 )
                 if not intent:
                     continue

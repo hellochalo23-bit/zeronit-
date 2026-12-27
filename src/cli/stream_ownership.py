@@ -162,16 +162,15 @@ class Ownership(OwnershipSyntax):
             "\\" in r["text"] or r["text"] == "eval" for r in self.rows.get("id", [])
         ):
             return []
-        functions = self.rows.get("fn", [])
         providers = self.imported_names(("fs", "node:fs"), "createReadStream")
         findings = []
         if not providers:
             return []
-        for helper in functions:
+        for helper in self.helper_candidates(("pipe",)):
             self.check_deadline()
             # A unique spelling is insufficient for lexical resolution. Only
             # module declarations can be reached from every admitted caller.
-            if any(contains(block, helper) for block in self.rows.get("block", [])):
+            if not self.module_level(helper):
                 continue
             name = field(helper, "name")["text"]
             if self.bindings(name) != [("fn", span(helper))]:
@@ -179,33 +178,24 @@ class Ownership(OwnershipSyntax):
             verdict = self.helper(helper)
             if verdict is None or verdict[0]:
                 continue
-            for caller in functions:
+            for caller in self.calling_functions(name):
                 self.check_deadline()
                 if caller is helper:
                     continue
-                if any(contains(block, caller) for block in self.rows.get("block", [])):
+                if not self.module_level(caller):
                     continue
                 statements = self.statements(field(caller, "body"))
                 if not statements or len(statements) < 2:
                     continue
                 first = statements[0]
-                if span(first) not in {span(r) for r in self.rows.get("const", [])}:
+                if self.at("const", first) is None:
                     continue
-                declarations = [
-                    r for r in self.rows.get("decl", []) if contains(first, r)
-                ]
+                declarations = self.within("decl", first)
                 if len(declarations) != 1:
                     continue
                 declaration = declarations[0]
                 resource = self.identifier(field(declaration, "name"))
-                creation = next(
-                    (
-                        r
-                        for r in self.rows.get("call", [])
-                        if span(r) == span(field(declaration, "value"))
-                    ),
-                    None,
-                )
+                creation = self.at("call", field(declaration, "value"))
                 if (
                     not resource
                     or creation is None
@@ -250,7 +240,7 @@ class Ownership(OwnershipSyntax):
                 if any(
                     any(
                         contains(write, r) and r["text"] in names
-                        for r in self.rows.get("id", [])
+                        for r in self.within("id", write)
                     )
                     for write in self.rows.get("write", [])
                 ):

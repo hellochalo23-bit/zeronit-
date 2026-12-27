@@ -1,6 +1,7 @@
 """Bounded native-AST syntax shared by Node resource-ownership stages."""
 
 import ast
+from functools import partial
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import subprocess
 import tempfile
 import time
 from .resource_budget import native_directory, run_native
+from .ownership_index import RowIndex, span
 
 FUNCTIONS = (
     "function_declaration",
@@ -15,11 +17,6 @@ FUNCTIONS = (
     "arrow_function",
     "method_definition",
 )
-
-
-def span(row):
-    value = row["range"]["byteOffset"]
-    return value["start"], value["end"]
 
 
 def contains(outer, inner):
@@ -30,6 +27,11 @@ def contains(outer, inner):
 
 def field(row, name):
     return row["metaVariables"]["single"][name.upper()]
+
+
+def _check_deadline(deadline):
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Node ownership deadline exceeded")
 
 
 def _native(source, command, rules, deadline, max_output, max_nodes):
@@ -198,15 +200,70 @@ class OwnershipSyntax:
         for row in rows:
             self.rows.setdefault(row["ruleId"], []).append(row)
         self.ids = {span(row) for row in self.rows.get("id", [])}
-        self.comments = self.rows.get("comment", [])
+        self._indexes = {}
+        self._bindings = None
+        self._imports = {}
+        self._statements = {}
+        self._candidates = {}
+
+    def index(self, role):
+        self.check_deadline()
+        if role not in self._indexes:
+            # Capture the fixed deadline rather than a bound owner method, so
+            # file/source indexes are released promptly without a reference cycle.
+            self._indexes[role] = RowIndex(
+                self.rows.get(role, []), partial(_check_deadline, self.deadline)
+            )
+        return self._indexes[role]
+
+    def at(self, role, row, *, last=False):
+        index = self.index(role)
+        return (index.last if last else index.first).get(span(row))
+
+    def within(self, role, row, *, strict=False):
+        return self.index(role).within(*span(row), strict=strict)
+
+    def enclosing(self, role, row):
+        return self.index(role).enclosing(*span(row))
+
+    def module_level(self, row):
+        return not self.enclosing("block", row)
+
+    def helper_candidates(self, methods):
+        self.check_deadline()
+        key = ("members", tuple(methods))
+        if key not in self._candidates:
+            possible = set()
+            for call in self.rows.get("call", []):
+                self.check_deadline()
+                member = self.at("member", field(call, "function"))
+                if member and field(member, "property")["text"] in methods:
+                    possible.update(span(fn) for fn in self.enclosing("fn", call))
+            self._candidates[key] = tuple(
+                fn for fn in self.rows.get("fn", []) if span(fn) in possible
+            )
+        return self._candidates[key]
+
+    def calling_functions(self, name):
+        self.check_deadline()
+        key = ("callers", name)
+        if key not in self._candidates:
+            possible = set()
+            for call in self.rows.get("call", []):
+                self.check_deadline()
+                if self.identifier(field(call, "function")) == name:
+                    possible.update(span(fn) for fn in self.enclosing("fn", call))
+            self._candidates[key] = tuple(
+                fn for fn in self.rows.get("fn", []) if span(fn) in possible
+            )
+        return self._candidates[key]
 
     def check_deadline(self):
-        if time.monotonic() >= self.deadline:
-            raise TimeoutError("Node ownership deadline exceeded")
+        _check_deadline(self.deadline)
 
     def code(self, start, end):
         text = bytearray(self.source[start:end])
-        for comment in self.comments:
+        for comment in self.index("comment").within(start, end):
             a, b = span(comment)
             if start <= a and b <= end:
                 text[a - start : b - start] = b" " * (b - a)
@@ -217,9 +274,7 @@ class OwnershipSyntax:
 
     def member(self, call):
         function = field(call, "function")
-        member = next(
-            (r for r in self.rows.get("member", []) if span(r) == span(function)), None
-        )
+        member = self.at("member", function)
         if member is None:
             return None
         obj = self.identifier(field(member, "object"))
@@ -229,18 +284,15 @@ class OwnershipSyntax:
         self.check_deadline()
         arguments = field(call, "arguments")
         a, b = span(arguments)
-        candidates = {
-            span(r): r
-            for r in self.rows.get("expr", [])
-            if a < r["range"]["byteOffset"]["start"]
-            and r["range"]["byteOffset"]["end"] < b
-        }
+        candidates = {span(r): r for r in self.within("expr", arguments, strict=True)}
         selected = []
+        furthest = -1
         for key, row in sorted(
             candidates.items(), key=lambda pair: (pair[0][0], -pair[0][1])
         ):
-            if not any(contains(parent, row) for parent in selected):
+            if span(row)[1] > furthest:
                 selected.append(row)
+                furthest = span(row)[1]
         cursor = a + 1
         for index, row in enumerate(selected):
             x, y = span(row)
@@ -254,30 +306,37 @@ class OwnershipSyntax:
 
     def statements(self, block):
         self.check_deadline()
+        position = span(block)
+        if position in self._statements:
+            cached = self._statements[position]
+            return list(cached) if cached is not None else None
         candidates = []
-        for row in self.rows.get("stmt", []):
-            if not contains(block, row):
-                continue
-            parents = [b for b in self.rows.get("block", []) if contains(b, row)]
+        for row in self.within("stmt", block):
+            parents = self.enclosing("block", row)
             if parents and span(
                 min(parents, key=lambda b: span(b)[1] - span(b)[0])
             ) == span(block):
                 candidates.append(row)
         selected = []
+        furthest = -1
         for row in sorted(candidates, key=lambda r: (span(r)[0], -span(r)[1])):
-            if not any(contains(parent, row) for parent in selected):
+            if span(row)[1] > furthest:
                 selected.append(row)
+                furthest = span(row)[1]
         a, b = span(block)
         cursor = a + 1
         for row in selected:
             x, y = span(row)
             if self.code(cursor, x).strip():
+                self._statements[position] = None
                 return None
             cursor = y
-        return selected if not self.code(cursor, b - 1).strip() else None
+        result = selected if not self.code(cursor, b - 1).strip() else None
+        self._statements[position] = tuple(result) if result is not None else None
+        return result
 
     def call_statement(self, statement):
-        calls = [r for r in self.rows.get("call", []) if contains(statement, r)]
+        calls = self.within("call", statement)
         if not calls:
             return None
         call = max(calls, key=lambda r: span(r)[1] - span(r)[0])
@@ -292,7 +351,12 @@ class OwnershipSyntax:
 
     def bindings(self, name):
         self.check_deadline()
-        found = []
+        if self._bindings is None:
+            self._build_bindings()
+        return list(self._bindings.get(name, ()))
+
+    def _build_bindings(self):
+        found = {}
         for role, key in (
             ("fn", "name"),
             ("decl", "name"),
@@ -303,43 +367,42 @@ class OwnershipSyntax:
             ("class", "name"),
         ):
             for row in self.rows.get(role, []):
+                self.check_deadline()
                 target = field(row, key)
-                if target["text"] == name or any(
-                    contains(target, r) and r["text"] == name
-                    for r in self.rows.get("id", [])
-                ):
-                    found.append((role, span(row)))
+                names = {
+                    target["text"],
+                    *(r["text"] for r in self.within("id", target)),
+                }
+                for name in names:
+                    found.setdefault(name, []).append((role, span(row)))
         for spec in self.rows.get("specifier", []):
-            alias = next(
-                (r for r in self.rows.get("alias", []) if span(r) == span(spec)), None
-            )
+            alias = self.at("alias", spec)
             target = field(alias, "alias") if alias else field(spec, "name")
-            if target["text"] == name:
-                found.append(("import", span(spec)))
+            found.setdefault(target["text"], []).append(("import", span(spec)))
         # Default and namespace imports also introduce lexical bindings. They
         # are unsupported providers, but must still prevent an ambiguous proof.
         for clause in self.rows.get("import-clause", []):
-            for row in self.rows.get("id", []):
-                if (
-                    contains(clause, row)
-                    and row["text"] == name
-                    and not any(
-                        contains(spec, row) for spec in self.rows.get("specifier", [])
+            for row in self.within("id", clause):
+                if not self.enclosing("specifier", row):
+                    found.setdefault(row["text"], []).append(
+                        ("other-import", span(row))
                     )
-                ):
-                    found.append(("other-import", span(row)))
-        return found
+        self._bindings = found
 
     def imported_names(self, modules, export, *, allow_type=False):
+        self.check_deadline()
+        key = (tuple(modules), export, allow_type)
+        if key in self._imports:
+            return set(self._imports[key])
         providers = set()
         for spec in self.rows.get("specifier", []):
             if field(spec, "name")["text"] != export:
                 continue
-            imports = [r for r in self.rows.get("import", []) if contains(r, spec)]
+            imports = self.enclosing("import", spec)
             if len(imports) != 1:
                 continue
             imported = imports[0]
-            if any(contains(block, imported) for block in self.rows.get("block", [])):
+            if not self.module_level(imported):
                 continue
             try:
                 module = ast.literal_eval(field(imported, "source")["text"])
@@ -352,12 +415,11 @@ class OwnershipSyntax:
                 and (re.search(rb"\btype\b", prefix) or re.match(rb"type\b", spec_code))
             ):
                 continue
-            alias = next(
-                (r for r in self.rows.get("alias", []) if span(r) == span(spec)), None
-            )
+            alias = self.at("alias", spec)
             local = field(alias, "alias")["text"] if alias else export
             if self.bindings(local) == [("import", span(spec))]:
                 providers.add(local)
+        self._imports[key] = frozenset(providers)
         return providers
 
     def destination_parameter(self, caller, name):
@@ -368,11 +430,8 @@ class OwnershipSyntax:
             ("http", "node:http"), "ServerResponse", allow_type=True
         )
         parameters = field(caller, "parameters")
-        for row in self.rows.get("typedparam", []):
-            if (
-                contains(parameters, row)
-                and self.identifier(field(row, "pattern")) == name
-            ):
+        for row in self.within("typedparam", parameters):
+            if self.identifier(field(row, "pattern")) == name:
                 annotation = self.code(*span(field(row, "type"))).strip()
                 return any(
                     re.fullmatch(rb":\s*" + re.escape(t.encode("utf8")), annotation)
@@ -386,8 +445,7 @@ class OwnershipSyntax:
             [
                 r
                 for role in ("param", "optional")
-                for r in self.rows.get(role, [])
-                if contains(parameters, r)
+                for r in self.within(role, parameters)
             ],
             key=lambda r: span(r)[0],
         )

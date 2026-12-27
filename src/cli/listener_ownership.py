@@ -130,13 +130,10 @@ def _syntax(source, command, deadline):
 
 
 class ListenerOwnership(OwnershipSyntax):
-    def module_level(self, row):
-        return not any(contains(block, row) for block in self.rows.get("block", []))
-
     def const_declaration(self, statement):
-        if span(statement) not in {span(r) for r in self.rows.get("const", [])}:
+        if self.at("const", statement) is None:
             return None
-        declarations = [r for r in self.rows.get("decl", []) if contains(statement, r)]
+        declarations = self.within("decl", statement)
         return declarations[0] if len(declarations) == 1 else None
 
     def expression_statement(self, statement, keyword):
@@ -144,8 +141,7 @@ class ListenerOwnership(OwnershipSyntax):
         candidates = [
             r
             for role in ("expr", "new", "flow-literal")
-            for r in self.rows.get(role, [])
-            if contains(statement, r)
+            for r in self.within(role, statement)
         ]
         if not candidates:
             return None
@@ -159,32 +155,22 @@ class ListenerOwnership(OwnershipSyntax):
         )
 
     def callback_call(self, value):
-        callback = next(
-            (
-                r
-                for role in ("lambda", "function-expr")
-                for r in self.rows.get(role, [])
-                if span(r) == span(value)
-            ),
-            None,
-        )
+        callback = self.at("lambda", value) or self.at("function-expr", value)
         if callback is None or any(
             contains(callback, r)
             for role in ("param", "optional", "bareparam", "named-function-expr")
-            for r in self.rows.get(role, [])
+            for r in self.within(role, callback)
         ):
             return None
         body = field(callback, "body")
-        if any(span(body) == span(r) for r in self.rows.get("block", [])):
+        if self.at("block", body) is not None:
             statements = self.statements(body)
             return (
                 self.call_statement(statements[0])
                 if statements is not None and len(statements) == 1
                 else None
             )
-        return next(
-            (r for r in self.rows.get("call", []) if span(r) == span(body)), None
-        )
+        return self.at("call", body)
 
     def removal(self, call, emitter, event, handler):
         if call is None or self.member(call) not in (
@@ -225,19 +211,14 @@ class ListenerOwnership(OwnershipSyntax):
             and self.args(callback_call) == []
         ):
             return True
-        callback = next(
-            (r for r in self.rows.get("lambda", []) if span(r) == span(args[1])), None
-        )
+        callback = self.at("lambda", args[1])
         if callback and not any(
             contains(callback, r)
             for role in ("param", "bareparam")
-            for r in self.rows.get(role, [])
+            for r in self.within(role, callback)
         ):
             body = field(callback, "body")
-            if (
-                any(span(body) == span(b) for b in self.rows.get("block", []))
-                and self.statements(body) == []
-            ):
+            if self.at("block", body) is not None and self.statements(body) == []:
                 return False
         return None
 
@@ -252,10 +233,7 @@ class ListenerOwnership(OwnershipSyntax):
                 if self.identifier(field(row, "constructor")) == provider
             }
             for spec in self.rows.get("specifier", []):
-                alias = next(
-                    (r for r in self.rows.get("alias", []) if span(r) == span(spec)),
-                    None,
-                )
+                alias = self.at("alias", spec)
                 target = field(alias, "alias") if alias else field(spec, "name")
                 if target["text"] == provider:
                     allowed.add(span(target))
@@ -275,23 +253,12 @@ class ListenerOwnership(OwnershipSyntax):
                 or self.bindings(name) != [("decl", span(declaration))]
             ):
                 continue
-            if any(
-                contains(export, declaration) for export in self.rows.get("export", [])
-            ):
+            if self.enclosing("export", declaration):
                 continue
-            statements = [
-                r for r in self.rows.get("const", []) if contains(r, declaration)
-            ]
+            statements = self.enclosing("const", declaration)
             if len(statements) != 1 or self.const_declaration(statements[0]) is None:
                 continue
-            creation = next(
-                (
-                    r
-                    for r in self.rows.get("new", [])
-                    if span(r) == span(field(declaration, "value"))
-                ),
-                None,
-            )
+            creation = self.at("new", field(declaration, "value"))
             if (
                 creation is None
                 or self.identifier(field(creation, "constructor")) not in constructors
@@ -310,11 +277,7 @@ class ListenerOwnership(OwnershipSyntax):
                 elif allow_emit and self.member(call) == (name, "emit"):
                     args = self.args(call)
                     if args:
-                        member = next(
-                            r
-                            for r in self.rows.get("member", [])
-                            if span(r) == span(field(call, "function"))
-                        )
+                        member = self.at("member", field(call, "function"))
                         allowed.add(span(field(member, "object")))
             if any(
                 r["text"] == name and span(r) not in allowed
@@ -344,13 +307,13 @@ class ListenerOwnership(OwnershipSyntax):
         callback = field(declaration, "value")
         if not handler or self.bindings(handler) != [("decl", span(declaration))]:
             return None
-        if not any(span(callback) == span(r) for r in self.rows.get("lambda", [])):
+        if self.at("lambda", callback) is None:
             return None
         # Self-removing callbacks, escaped emitter references and dynamic code
         # need a different lifetime model. Do not speculate about them.
         if any(
             contains(callback, r) and r["text"] in (emitter, handler)
-            for r in self.rows.get("id", [])
+            for r in self.within("id", callback)
         ):
             return None
         registration = self.call_statement(statements[1])
@@ -384,9 +347,8 @@ class ListenerOwnership(OwnershipSyntax):
             "\\" in r["text"] or r["text"] == "eval" for r in self.rows.get("id", [])
         ):
             return []
-        functions = self.rows.get("fn", [])
         result = []
-        for helper in functions:
+        for helper in self.helper_candidates(("on", "addListener")):
             self.check_deadline()
             name = field(helper, "name")["text"]
             if not self.module_level(helper) or self.bindings(name) != [
@@ -398,7 +360,7 @@ class ListenerOwnership(OwnershipSyntax):
                 continue
             parameters, registration, returns_disposer = contract
             for emitter, acquisition in self.shared_emitters(name):
-                for caller in functions:
+                for caller in self.calling_functions(name):
                     self.check_deadline()
                     if caller is helper or not self.module_level(caller):
                         continue
@@ -414,14 +376,7 @@ class ListenerOwnership(OwnershipSyntax):
                         continue
                     declaration = self.const_declaration(statements[0])
                     if declaration:
-                        handoff = next(
-                            (
-                                r
-                                for r in self.rows.get("call", [])
-                                if span(r) == span(field(declaration, "value"))
-                            ),
-                            None,
-                        )
+                        handoff = self.at("call", field(declaration, "value"))
                     else:
                         handoff = self.call_statement(statements[0])
                     if (
