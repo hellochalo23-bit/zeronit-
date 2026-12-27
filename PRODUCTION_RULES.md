@@ -41,6 +41,12 @@ The Windows reliability workflow runs `python zeronit.py verify` with ast-grep 0
 
 Range reports apply the checkout rule policy to Git snapshot paths. A revision-pinned policy also requires the requested head commit to match that revision. The existing 192 KiB combined context cap still applies. An oversized or unsupported range fails explicitly. The PR workflow only posts and uploads after successful report generation.
 
+## Promise executor precision (LOGIC-5)
+
+The JavaScript/TypeScript LOGIC-5 rules retain the sole unconditional async-executor throw and also recognize a first-statement, one-argument `await Promise.reject(error)` in an async arrow executor. The ordinary constructor ignores the executor's returned promise, so the ignored rejection can leave its caller pending and terminate a worker under strict unhandled-rejection policy. This is narrower than treating every async executor as defective: harmless resolution, explicit rejection bridging and caught errors stay silent.
+
+Native AST utilities distinguish containing lexical constructor bindings, imports, parameters, destructuring, catch/loop bindings, named expression scopes, function-hoisted `var`, and visible containing-scope assignments. Unicode-escaped spellings of the bound name are recognized. Unrelated sibling scopes and type-only aliases/interfaces/imports preserve ordinary built-in findings. Visible `Promise.reject` assignments exclude the added awaited shape without suppressing unconditional-throw findings. Assume ordinary otherwise unmodified built-ins; external monkey patches, cross-file providers, arbitrary awaited operations and generic constructor forms are outside this proof. Existing LOGIC-5 IDs and the 78-rule count are retained; Python LOGIC-5 is unchanged.
+
 ## Episodic and learned memory
 
 `scan` and `diff` support --episodic and --episodic-vault PATH. Default scans do not call recall. Requested guidance appears alongside promptbox/human packets; JSON stdout keeps its previous keys and annotations use stderr. Corrupt requested memory is an operational error. Learned files support .yaml/.yml, multiple language documents, safe learned-* IDs, and full catalog diagnostics/options. Native-only or malformed learned files fail loading rather than disappearing. `load_catalog(include_learned=False)` measures the static 58-rule baseline; normal catalog loads are additive. `zeronit verify` includes learned bundles. Supplied fixtures certify examples, not universal outage-only correctness.

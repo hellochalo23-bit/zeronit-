@@ -48,26 +48,375 @@ markerTokens:
 - Promise
 matcher:
   rule:
-    any:
-    - pattern:
-        context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR; })
-        strictness: cst
-    - pattern:
-        context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR })
-        strictness: cst
+    all:
+    - any:
+      - pattern:
+          context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR; })
+          strictness: cst
+      - pattern:
+          context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR })
+          strictness: cst
+      - all:
+        - any:
+          - pattern:
+              context: new Promise(async ($RESOLVE, $REJECT) => { await Promise.reject($ERROR);
+                $$$AFTER })
+              strictness: cst
+          - pattern:
+              context: new Promise(async ($RESOLVE) => { await Promise.reject($ERROR);
+                $$$AFTER })
+              strictness: cst
+          - pattern:
+              context: new Promise(async $RESOLVE => { await Promise.reject($ERROR);
+                $$$AFTER })
+              strictness: cst
+        - not:
+            inside:
+              matches: promise-reject-written-scope
+              stopBy: end
+    - not:
+        inside:
+          any:
+          - matches: promise-lexical-scope
+          - matches: promise-hoisted-var-scope
+          - matches: promise-named-expression
+          - matches: promise-bare-arrow
+          - matches: promise-catch-scope
+          - matches: promise-loop-scope
+          - matches: promise-hoisted-loop-scope
+          - matches: promise-written-scope
+          stopBy: end
+  utils:
+    promise-binding-pattern:
+      any:
+      - all:
+        - any:
+          - kind: identifier
+          - kind: type_identifier
+          - kind: shorthand_property_identifier_pattern
+        - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+      - all:
+        - any:
+          - kind: object_pattern
+          - kind: array_pattern
+          - kind: rest_pattern
+        - has:
+            matches: promise-binding-pattern
+      - all:
+        - any:
+          - kind: pair_pattern
+        - has:
+            matches: promise-binding-pattern
+            field: value
+      - all:
+        - any:
+          - kind: assignment_pattern
+          - kind: object_assignment_pattern
+        - has:
+            matches: promise-binding-pattern
+            field: left
+    promise-scope-boundary:
+      any:
+      - kind: program
+      - kind: statement_block
+      - kind: catch_clause
+      - kind: for_statement
+      - kind: for_in_statement
+      - kind: switch_body
+      - kind: class_declaration
+      - kind: class
+      - kind: function_declaration
+      - kind: function_expression
+      - kind: arrow_function
+      - kind: method_definition
+      - kind: generator_function_declaration
+      - kind: generator_function
+    promise-declaration:
+      any:
+      - all:
+        - any:
+          - kind: variable_declarator
+          - kind: function_declaration
+          - kind: generator_function_declaration
+          - kind: class_declaration
+        - has:
+            matches: promise-binding-pattern
+            field: name
+      - all:
+        - any:
+          - kind: required_parameter
+          - kind: optional_parameter
+        - has:
+            matches: promise-binding-pattern
+            field: pattern
+      - all:
+        - kind: formal_parameters
+        - has:
+            matches: promise-binding-pattern
+      - all:
+        - any:
+          - kind: import_clause
+          - kind: namespace_import
+        - not:
+            inside:
+              all:
+              - kind: import_statement
+              - regex: ^import\s+type\b
+              stopBy: end
+        - has:
+            all:
+            - any:
+              - kind: identifier
+              - kind: type_identifier
+              - kind: shorthand_property_identifier_pattern
+            - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+      - all:
+        - kind: import_specifier
+        - not:
+            inside:
+              all:
+              - kind: import_statement
+              - regex: ^import\s+type\b
+              stopBy: end
+        - not:
+            regex: ^type\s
+        - any:
+          - has:
+              all:
+              - any:
+                - kind: identifier
+                - kind: type_identifier
+                - kind: shorthand_property_identifier_pattern
+              - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+              field: alias
+          - all:
+            - not:
+                has:
+                  pattern: $_
+                  field: alias
+            - has:
+                all:
+                - any:
+                  - kind: identifier
+                  - kind: type_identifier
+                  - kind: shorthand_property_identifier_pattern
+                - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+                field: name
+      - all:
+        - any:
+          - kind: enum_declaration
+          - kind: internal_module
+        - has:
+            all:
+            - any:
+              - kind: identifier
+              - kind: type_identifier
+              - kind: shorthand_property_identifier_pattern
+            - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+            field: name
+      - all:
+        - kind: import_require_clause
+        - not:
+            inside:
+              all:
+              - kind: import_statement
+              - regex: ^import\s+type\b
+              stopBy: end
+        - has:
+            all:
+            - any:
+              - kind: identifier
+              - kind: type_identifier
+              - kind: shorthand_property_identifier_pattern
+            - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+    promise-lexical-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: statement_block
+        - kind: catch_clause
+        - kind: for_statement
+        - kind: for_in_statement
+        - kind: switch_body
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          matches: promise-declaration
+          stopBy:
+            matches: promise-scope-boundary
+    promise-hoisted-var-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          all:
+          - kind: variable_declaration
+          - has:
+              all:
+              - kind: variable_declarator
+              - has:
+                  matches: promise-binding-pattern
+                  field: name
+          stopBy:
+            any:
+            - kind: class_declaration
+            - kind: class
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+    promise-named-expression:
+      all:
+      - any:
+        - kind: function_expression
+        - kind: generator_function
+        - kind: class
+      - has:
+          all:
+          - any:
+            - kind: identifier
+            - kind: type_identifier
+            - kind: shorthand_property_identifier_pattern
+          - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+          field: name
+    promise-bare-arrow:
+      all:
+      - kind: arrow_function
+      - has:
+          all:
+          - any:
+            - kind: identifier
+            - kind: type_identifier
+            - kind: shorthand_property_identifier_pattern
+          - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+          field: parameter
+    promise-catch-scope:
+      all:
+      - kind: catch_clause
+      - has:
+          matches: promise-binding-pattern
+          field: parameter
+    promise-loop-scope:
+      all:
+      - kind: for_in_statement
+      - has:
+          matches: promise-binding-pattern
+          field: left
+    promise-hoisted-loop-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          all:
+          - kind: for_in_statement
+          - has:
+              regex: ^var$
+              field: kind
+          - has:
+              matches: promise-binding-pattern
+              field: left
+          stopBy:
+            any:
+            - kind: class_declaration
+            - kind: class
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+    promise-written-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          all:
+          - kind: assignment_expression
+          - has:
+              any:
+              - pattern: Promise
+              - pattern: globalThis.Promise
+              field: left
+          stopBy:
+            any:
+            - kind: class_declaration
+            - kind: class
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+    promise-reject-written-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          all:
+          - kind: assignment_expression
+          - has:
+              any:
+              - pattern: Promise.reject
+              - pattern: globalThis.Promise.reject
+              field: left
+          stopBy:
+            any:
+            - kind: class_declaration
+            - kind: class
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
 founderImpact: A failed operation can leave its caller waiting and terminate the Node
   worker.
-causalWhy: An async executor returns a separate rejected promise that the Promise
-  constructor ignores. Its synchronous-looking throw does not reject the outer promise
-  and escapes error handling.
+causalWhy: Under ordinary unmodified Promise built-ins, an async executor returns
+  a separate promise that the constructor ignores. A direct unconditional throw, or
+  a first-statement await of Promise.reject(error), rejects that ignored promise;
+  the outer promise can stay pending. An outer catch does not connect the ignored
+  rejection. Host unhandled-rejection policy can terminate the worker. Lexical constructor
+  bindings (including Unicode-escaped spellings), type-only names, function-hoisted
+  vars and visible containing-scope constructor/reject writes are distinguished by
+  native AST utilities; this is not general type analysis or proof against external
+  mutation of built-ins.
 prescribedFix:
-  before: 'const pending=new Promise(async(resolve,reject)=>{throw new Error("write
-    failed");});
-
-    '
-  after: 'const pending=new Promise((resolve,reject)=>{throw new Error("write failed");});pending.catch(()=>{});
-
-    '
+  before: "function reportFailure(error) { console.error(error.message); }\nconst\
+    \ pending = new Promise(async (resolve, reject) => {\n  await Promise.reject(new\
+    \ Error(\"write failed\"));\n  resolve(1);\n});\npending.catch(reportFailure);\n"
+  after: "async function write() {\n  await Promise.reject(new Error(\"write failed\"\
+    ));\n  return 1;\n}\nfunction reportFailure(error) { console.error(error.message);\
+    \ }\nconst pending = write();\npending.catch(reportFailure);\n"
 test_broken: 'const pending=new Promise(async(resolve,reject)=>{throw new Error("write
   failed");});
 
@@ -76,17 +425,31 @@ test_clean: 'const pending=new Promise((resolve,reject)=>{throw new Error("write
 
   '
 guardrails:
-  scope: Only an async Promise executor with a direct unconditional throw and no other
-    statements. Separate from CA-4 discarded HTTP-side-effect calls; no async-map
-    or event-handler inference.
+  scope: 'Only ordinary unmodified Promise/Promise.reject: an async arrow executor
+    with a sole unconditional throw, or a first-statement one-argument await Promise.reject(error)
+    followed by optional unreachable statements. Reject ordinary-constructor attribution
+    when containing lexical scopes bind Promise (classes, functions, runtime imports,
+    parameters, catch/loop bindings, destructuring or function-hoisted var), named
+    expressions bind it internally, or containing execution scopes visibly assign
+    Promise/globalThis.Promise. Unicode-escaped constructor bindings are canonicalized
+    by an exact identifier spelling regex. Unrelated sibling scopes and type-only
+    aliases/interfaces/imports do not suppress built-in findings. Visible Promise.reject/globalThis.Promise.reject
+    assignments exclude only the added awaited-rejection shape, not original unconditional-throw
+    findings. Caught/bridged rejection, harmless async resolution, custom constructors,
+    arbitrary awaited calls, nested callbacks and generic constructor forms are outside
+    this added shape. External monkey patches and cross-file provider effects are
+    not proven away; separate from CA-4 discarded HTTP-side effects.'
   prohibitedModifications:
   - Do not change unrelated API behavior or suppress findings by path/name.
+  - Do not merely remove async from an executor that contains await; preserve returned
+    rejection propagation and caller error handling.
   verificationDirective: Run both executable fixtures and the live compiler before
     admission.
 runtimeWitness:
   broken: exit-1
   clean: exit-0
   timeoutSeconds: 5
+
 ---
 id: logic-5-javascript
 language: javascript
@@ -97,26 +460,335 @@ markerTokens:
 - Promise
 matcher:
   rule:
-    any:
-    - pattern:
-        context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR; })
-        strictness: cst
-    - pattern:
-        context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR })
-        strictness: cst
+    all:
+    - any:
+      - pattern:
+          context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR; })
+          strictness: cst
+      - pattern:
+          context: new Promise(async ($RESOLVE, $REJECT) => { throw $ERROR })
+          strictness: cst
+      - all:
+        - any:
+          - pattern:
+              context: new Promise(async ($RESOLVE, $REJECT) => { await Promise.reject($ERROR);
+                $$$AFTER })
+              strictness: cst
+          - pattern:
+              context: new Promise(async ($RESOLVE) => { await Promise.reject($ERROR);
+                $$$AFTER })
+              strictness: cst
+          - pattern:
+              context: new Promise(async $RESOLVE => { await Promise.reject($ERROR);
+                $$$AFTER })
+              strictness: cst
+        - not:
+            inside:
+              matches: promise-reject-written-scope
+              stopBy: end
+    - not:
+        inside:
+          any:
+          - matches: promise-lexical-scope
+          - matches: promise-hoisted-var-scope
+          - matches: promise-named-expression
+          - matches: promise-bare-arrow
+          - matches: promise-catch-scope
+          - matches: promise-loop-scope
+          - matches: promise-hoisted-loop-scope
+          - matches: promise-written-scope
+          stopBy: end
+  utils:
+    promise-binding-pattern:
+      any:
+      - all:
+        - any:
+          - kind: identifier
+          - kind: shorthand_property_identifier_pattern
+        - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+      - all:
+        - any:
+          - kind: object_pattern
+          - kind: array_pattern
+          - kind: rest_pattern
+        - has:
+            matches: promise-binding-pattern
+      - all:
+        - any:
+          - kind: pair_pattern
+        - has:
+            matches: promise-binding-pattern
+            field: value
+      - all:
+        - any:
+          - kind: assignment_pattern
+          - kind: object_assignment_pattern
+        - has:
+            matches: promise-binding-pattern
+            field: left
+    promise-scope-boundary:
+      any:
+      - kind: program
+      - kind: statement_block
+      - kind: catch_clause
+      - kind: for_statement
+      - kind: for_in_statement
+      - kind: switch_body
+      - kind: class_declaration
+      - kind: class
+      - kind: function_declaration
+      - kind: function_expression
+      - kind: arrow_function
+      - kind: method_definition
+      - kind: generator_function_declaration
+      - kind: generator_function
+    promise-declaration:
+      any:
+      - all:
+        - any:
+          - kind: variable_declarator
+          - kind: function_declaration
+          - kind: generator_function_declaration
+          - kind: class_declaration
+        - has:
+            matches: promise-binding-pattern
+            field: name
+      - all:
+        - kind: formal_parameters
+        - has:
+            matches: promise-binding-pattern
+      - all:
+        - any:
+          - kind: import_clause
+          - kind: namespace_import
+        - not:
+            inside:
+              all:
+              - kind: import_statement
+              - regex: ^import\s+type\b
+              stopBy: end
+        - has:
+            all:
+            - any:
+              - kind: identifier
+              - kind: shorthand_property_identifier_pattern
+            - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+      - all:
+        - kind: import_specifier
+        - not:
+            inside:
+              all:
+              - kind: import_statement
+              - regex: ^import\s+type\b
+              stopBy: end
+        - not:
+            regex: ^type\s
+        - any:
+          - has:
+              all:
+              - any:
+                - kind: identifier
+                - kind: shorthand_property_identifier_pattern
+              - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+              field: alias
+          - all:
+            - not:
+                has:
+                  pattern: $_
+                  field: alias
+            - has:
+                all:
+                - any:
+                  - kind: identifier
+                  - kind: shorthand_property_identifier_pattern
+                - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+                field: name
+    promise-lexical-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: statement_block
+        - kind: catch_clause
+        - kind: for_statement
+        - kind: for_in_statement
+        - kind: switch_body
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          matches: promise-declaration
+          stopBy:
+            matches: promise-scope-boundary
+    promise-hoisted-var-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          all:
+          - kind: variable_declaration
+          - has:
+              all:
+              - kind: variable_declarator
+              - has:
+                  matches: promise-binding-pattern
+                  field: name
+          stopBy:
+            any:
+            - kind: class_declaration
+            - kind: class
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+    promise-named-expression:
+      all:
+      - any:
+        - kind: function_expression
+        - kind: generator_function
+        - kind: class
+      - has:
+          all:
+          - any:
+            - kind: identifier
+            - kind: shorthand_property_identifier_pattern
+          - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+          field: name
+    promise-bare-arrow:
+      all:
+      - kind: arrow_function
+      - has:
+          all:
+          - any:
+            - kind: identifier
+            - kind: shorthand_property_identifier_pattern
+          - regex: ^(?:P|\\u0050|\\u\{0*50\})(?:r|\\u0072|\\u\{0*72\})(?:o|\\u006[fF]|\\u\{0*6[fF]\})(?:m|\\u006[dD]|\\u\{0*6[dD]\})(?:i|\\u0069|\\u\{0*69\})(?:s|\\u0073|\\u\{0*73\})(?:e|\\u0065|\\u\{0*65\})$
+          field: parameter
+    promise-catch-scope:
+      all:
+      - kind: catch_clause
+      - has:
+          matches: promise-binding-pattern
+          field: parameter
+    promise-loop-scope:
+      all:
+      - kind: for_in_statement
+      - has:
+          matches: promise-binding-pattern
+          field: left
+    promise-hoisted-loop-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          all:
+          - kind: for_in_statement
+          - has:
+              regex: ^var$
+              field: kind
+          - has:
+              matches: promise-binding-pattern
+              field: left
+          stopBy:
+            any:
+            - kind: class_declaration
+            - kind: class
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+    promise-written-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          all:
+          - kind: assignment_expression
+          - has:
+              any:
+              - pattern: Promise
+              - pattern: globalThis.Promise
+              field: left
+          stopBy:
+            any:
+            - kind: class_declaration
+            - kind: class
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
+    promise-reject-written-scope:
+      all:
+      - any:
+        - kind: program
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function_declaration
+        - kind: generator_function
+      - has:
+          all:
+          - kind: assignment_expression
+          - has:
+              any:
+              - pattern: Promise.reject
+              - pattern: globalThis.Promise.reject
+              field: left
+          stopBy:
+            any:
+            - kind: class_declaration
+            - kind: class
+            - kind: function_declaration
+            - kind: function_expression
+            - kind: arrow_function
+            - kind: method_definition
+            - kind: generator_function_declaration
+            - kind: generator_function
 founderImpact: A failed operation can leave its caller waiting and terminate the Node
   worker.
-causalWhy: An async executor returns a separate rejected promise that the Promise
-  constructor ignores. Its synchronous-looking throw does not reject the outer promise
-  and escapes error handling.
+causalWhy: Under ordinary unmodified Promise built-ins, an async executor returns
+  a separate promise that the constructor ignores. A direct unconditional throw, or
+  a first-statement await of Promise.reject(error), rejects that ignored promise;
+  the outer promise can stay pending. An outer catch does not connect the ignored
+  rejection. Host unhandled-rejection policy can terminate the worker. Lexical constructor
+  bindings (including Unicode-escaped spellings), type-only names, function-hoisted
+  vars and visible containing-scope constructor/reject writes are distinguished by
+  native AST utilities; this is not general type analysis or proof against external
+  mutation of built-ins.
 prescribedFix:
-  before: 'const pending=new Promise(async(resolve,reject)=>{throw new Error("write
-    failed");});
-
-    '
-  after: 'const pending=new Promise((resolve,reject)=>{throw new Error("write failed");});pending.catch(()=>{});
-
-    '
+  before: "function reportFailure(error) { console.error(error.message); }\nconst\
+    \ pending = new Promise(async (resolve, reject) => {\n  await Promise.reject(new\
+    \ Error(\"write failed\"));\n  resolve(1);\n});\npending.catch(reportFailure);\n"
+  after: "async function write() {\n  await Promise.reject(new Error(\"write failed\"\
+    ));\n  return 1;\n}\nfunction reportFailure(error) { console.error(error.message);\
+    \ }\nconst pending = write();\npending.catch(reportFailure);\n"
 test_broken: 'const pending=new Promise(async(resolve,reject)=>{throw new Error("write
   failed");});
 
@@ -125,11 +797,24 @@ test_clean: 'const pending=new Promise((resolve,reject)=>{throw new Error("write
 
   '
 guardrails:
-  scope: Only an async Promise executor with a direct unconditional throw and no other
-    statements. Separate from CA-4 discarded HTTP-side-effect calls; no async-map
-    or event-handler inference.
+  scope: 'Only ordinary unmodified Promise/Promise.reject: an async arrow executor
+    with a sole unconditional throw, or a first-statement one-argument await Promise.reject(error)
+    followed by optional unreachable statements. Reject ordinary-constructor attribution
+    when containing lexical scopes bind Promise (classes, functions, runtime imports,
+    parameters, catch/loop bindings, destructuring or function-hoisted var), named
+    expressions bind it internally, or containing execution scopes visibly assign
+    Promise/globalThis.Promise. Unicode-escaped constructor bindings are canonicalized
+    by an exact identifier spelling regex. Unrelated sibling scopes and type-only
+    aliases/interfaces/imports do not suppress built-in findings. Visible Promise.reject/globalThis.Promise.reject
+    assignments exclude only the added awaited-rejection shape, not original unconditional-throw
+    findings. Caught/bridged rejection, harmless async resolution, custom constructors,
+    arbitrary awaited calls, nested callbacks and generic constructor forms are outside
+    this added shape. External monkey patches and cross-file provider effects are
+    not proven away; separate from CA-4 discarded HTTP-side effects.'
   prohibitedModifications:
   - Do not change unrelated API behavior or suppress findings by path/name.
+  - Do not merely remove async from an executor that contains await; preserve returned
+    rejection propagation and caller error handling.
   verificationDirective: Run both executable fixtures and the live compiler before
     admission.
 runtimeWitness:
