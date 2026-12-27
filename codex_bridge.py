@@ -40,7 +40,9 @@ DEEP_SCHEMA['properties']['findings'] = {'type':'array', 'maxItems':5, 'items':{
     'required':['file','line','description','causal_why']}}
 DEEP_SCHEMA['required'].append('findings')
 DEEP_LIMIT = 192 * 1024
-REPORT_CONTEXT_LIMIT = 2 * 1024 * 1024
+# Local reports retain both the patch and complete changed source. This separate
+# allowance admits larger PRs without expanding model prompts or trimming files.
+REPORT_CONTEXT_LIMIT = 4 * 1024 * 1024
 STAGE1_DEFAULT_PROVIDER = 'hydrogen'
 HYDROGEN_MODEL = 'gemini-4-hydrogen-high'
 HYDROGEN_EFFORT = 'high'

@@ -36,7 +36,7 @@ class ReportRanges(unittest.TestCase):
     def test_large_report_keeps_ast_and_secret_checks_without_expanding_ai_context(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            base=self.make_range(root, 300_000)
+            base=self.make_range(root, 1_200_000)
             with self.assertRaises(bridge.BridgeError):
                 bridge.range_context(root, base, 'HEAD', include_imports=False)
             result=self.report(root, base)
@@ -46,11 +46,13 @@ class ReportRanges(unittest.TestCase):
             self.assertIn('SEC-SECRET-AWS', [m['ruleId'] for m in report['secret_findings']])
             self.assertNotIn('AKIAZ9X8W7V6U5T4S3R2', result.stdout)
             self.assertEqual(bridge.DEEP_LIMIT, 192*1024)
+            context=bridge.range_context(root,base,'HEAD',include_imports=False,report_only=True)
+            self.assertGreater(len(json.dumps(context,ensure_ascii=False).encode('utf8')),2*1024*1024)
 
     def test_report_rejects_diff_over_its_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            base=self.make_range(root, 2_200_000)
+            base=self.make_range(root, bridge.REPORT_CONTEXT_LIMIT+100_000)
             result=self.report(root, base)
             self.assertEqual(result.returncode, 2)
             report=json.loads(result.stdout)
@@ -60,7 +62,7 @@ class ReportRanges(unittest.TestCase):
     def test_report_rejects_combined_context_over_its_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            base=self.make_range(root, 1_100_000)
+            base=self.make_range(root, bridge.REPORT_CONTEXT_LIMIT//2+100_000)
             result=self.report(root, base)
             self.assertEqual(result.returncode, 2)
             report=json.loads(result.stdout)
