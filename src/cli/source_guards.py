@@ -81,7 +81,7 @@ def _delimiter_problem(raw,spans):
         cursor=end
     return 'unclosed source delimiters; analysis incomplete' if stack else None
 
-def source_problem(path, *, class_b_candidates=None, stream_candidates=None, listener_candidates=None):
+def source_problem(path, *, class_b_candidates=None, stream_candidates=None, listener_candidates=None, async_candidates=None):
     try:
         if path.suffix.lower() not in LANGUAGES:
             return 'unsupported explicit source extension'
@@ -107,6 +107,9 @@ def source_problem(path, *, class_b_candidates=None, stream_candidates=None, lis
     if listener_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
             token in raw for token in (b'EventEmitter',b'function')) and any(token in raw for token in (b'.on',b'.addListener')):
         listener_candidates.add(str(path))
+    if async_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
+            token in raw for token in (b'async',b'await',b'writeFile',b'createServer')):
+        async_candidates.add(str(path))
     return None
 
 def syntax_queries(language, _normalized=False):

@@ -107,7 +107,7 @@ class Evidence(DiskBackend):
                 raise ValueError(f'Provider graph changed during analysis: {relative}')
 
 
-def _config(evidence, relative, seen=()):
+def _config(evidence, relative, seen=(), *, modules=('yazl',)):
     if relative in seen or len(seen) >= 6:
         raise ProviderUnverified('provider config inheritance is cyclic or unsupported')
     data = evidence.mapping(relative)
@@ -122,7 +122,7 @@ def _config(evidence, relative, seen=()):
             raise ProviderUnverified('provider config parent escapes project')
         if not joined.endswith('.json'):
             joined += '.json'
-        _config(evidence, joined, (*seen, relative))
+        _config(evidence, joined, (*seen, relative), modules=modules)
     options = data.get('compilerOptions', {})
     if not isinstance(options, dict):
         raise ProviderUnverified('invalid provider compiler options')
@@ -140,8 +140,9 @@ def _config(evidence, relative, seen=()):
         if not isinstance(key, str) or not isinstance(values, list) or not all(isinstance(v, str) for v in values):
             raise ProviderUnverified('invalid provider alias paths')
         before, star, after = key.partition('*')
-        if key == 'yazl' or star and 'yazl'.startswith(before) and 'yazl'.endswith(after):
-            raise ProviderUnverified('configured yazl alias requires different provider evidence')
+        for module in modules:
+            if key == module or star and module.startswith(before) and module.endswith(after):
+                raise ProviderUnverified(f'configured {module} alias requires different provider evidence')
 
 
 def _package(evidence, directory, name):

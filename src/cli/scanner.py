@@ -567,11 +567,12 @@ class ZeroNitScanner:
         class_b_candidates=set()
         stream_candidates=set()
         listener_candidates=set()
+        async_candidates=set()
         for name in str_paths:
             problem=('Scan analysis timeout exhausted' if time.perf_counter()>=self._analysis_deadline
                      else source_problem(Path(name),class_b_candidates=class_b_candidates,
                                          stream_candidates=stream_candidates,
-                                         listener_candidates=listener_candidates))
+                                         listener_candidates=listener_candidates,async_candidates=async_candidates))
             if problem:
                 warning=f'Source skipped {name}: {problem}'
                 LOGGER.warning('%s',warning)
@@ -633,7 +634,7 @@ class ZeroNitScanner:
                 raw_matches=[m for m in original_matches if m['file'] not in repairs]+restored
                 analyzed_files.difference_update(rejected)
             repaired_sources.update({name:pair for name,pair in repairs.items() if name not in rejected and
-                                     (name in class_b_candidates or name in stream_candidates or name in listener_candidates)})
+                                     (name in class_b_candidates or name in stream_candidates or name in listener_candidates or name in async_candidates)})
             if error:
                 elapsed = (time.perf_counter() - start_time) * 1000
                 return ScanResult(
@@ -705,6 +706,7 @@ class ZeroNitScanner:
         ownership_work = [(name, 'stream') for name in analyzed_files.intersection(stream_candidates)]
         ownership_work += [(name, 'provider') for name in analyzed_files.intersection(stream_candidates)]
         ownership_work += [(name, 'provider-input') for name in analyzed_files.intersection(stream_candidates)]
+        ownership_work += [(name, 'async-helper') for name in analyzed_files.intersection(async_candidates)]
         ownership_work += [(name, 'listener') for name in analyzed_files.intersection(listener_candidates)]
         for filename, family in sorted(ownership_work):
             path = Path(filename)
@@ -720,6 +722,9 @@ class ZeroNitScanner:
                 elif family == 'provider-input':
                     from .provider_input_ownership import analyze_file as analyze_ownership
                     document = self.catalog['leak-4-stream-backpressure-typescript']
+                elif family == 'async-helper':
+                    from .async_helper_failures import analyze_file as analyze_ownership
+                    document = self.catalog['ca-4-floating-promise-typescript']
                 else:
                     from .listener_ownership import analyze_file as analyze_ownership
                     document = self.catalog['leak-3-event-listener-leak-typescript']
@@ -803,6 +808,9 @@ class ZeroNitScanner:
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             elif stage == 'provider-stream-input-ownership':
                 from .provider_input_ownership import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'async-helper-failure-ownership':
+                from .async_helper_failures import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)
