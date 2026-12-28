@@ -11,11 +11,11 @@ from .provider_ownership import query_provider
 
 
 def _unverified():
-    raise ProviderUnverified('provider input lifetime unverified: operation is not the supported finite flat ownership shape')
+    raise ProviderUnverified('provider input lifetime unverified: operation is not a supported flat or recursive directory ownership shape')
 
 
-def finite_operation(proof, observation):
-    """Match a whole operation, not merely the spelling addFile or pipeline."""
+def operation_context(proof, observation):
+    """Prove shared setup and transfer ownership around the complete producer."""
     block = proof.index('block').first[observation['scope_span']]
     constructor = proof.index('new').first[observation['constructor_span']]
     pipeline = proof.index('call').first[observation['pipeline_span']]
@@ -24,7 +24,7 @@ def finite_operation(proof, observation):
     if not functions or span(field(min(functions, key=lambda r: span(r)[1] - span(r)[0]), 'body')) != span(block):
         _unverified()
     statements = proof.statements(block)
-    if statements is None or len(statements) != len(inputs) + 5:
+    if statements is None or len(statements) < 6:
         _unverified()
     declarations = proof.within('decl', statements[0])
     if (len(declarations) != 1 or not proof.at('const', statements[0])
@@ -44,16 +44,6 @@ def finite_operation(proof, observation):
     handler = proof.call_statement(statements[2])
     if handler is None or proof.source_error_bridge(handler, observation['name']) is None:
         _unverified()
-    for statement, operation in zip(statements[3:-2], inputs):
-        call = proof.call_statement(statement)
-        if call is None or span(call) != span(operation):
-            _unverified()
-        try:
-            entry = ast.literal_eval(proof.args(call)[1]['text'])
-        except (ValueError, SyntaxError):
-            _unverified()
-        if not isinstance(entry, str):
-            _unverified()
     end = proof.call_statement(statements[-2])
     if end is None or proof.member(end) != (observation['name'], 'end') or proof.args(end) != []:
         _unverified()
@@ -68,7 +58,24 @@ def finite_operation(proof, observation):
     uses = [r for r in proof.within('id', block) if r['text'] == transfer]
     if {span(r) for r in uses} != {span(field(declarations[0], 'name')), span(identifier)}:
         _unverified()
-    return inputs[0]
+    return block, statements, inputs, transfer
+
+
+def finite_operation(proof, context):
+    block, statements, inputs, transfer = context
+    if len(statements) != len(inputs) + 5:
+        _unverified()
+    for statement, operation in zip(statements[3:-2], inputs):
+        call = proof.call_statement(statement)
+        if call is None or span(call) != span(operation):
+            _unverified()
+        try:
+            entry = ast.literal_eval(proof.args(call)[1]['text'])
+        except (ValueError, SyntaxError):
+            _unverified()
+        if not isinstance(entry, str):
+            _unverified()
+    return inputs[0], {'operation': 'finite-flat-await'}
 
 
 def diagnostic_rule(document, verification):
@@ -88,6 +95,20 @@ def diagnostic_rule(document, verification):
     )}
     result['guardrails'] = dict(document.get('guardrails', {}), scope='MANUAL_PROVIDER_INPUT_OWNERSHIP',
         verificationDirective='Inject a bounded mid-write failure with an active file, verify input/destination descriptors close before cleanup, and validate successful ZIP payload/metadata.')
+    if verification.get('operation') == 'recursive-directory-await':
+        result['causalWhy'] += (
+            ' This directory operation also awaits traversal before observing the transfer promise: '
+            'a traversal failure can leave the output open, and a transfer rejected during traversal '
+            'can be unhandled under strict Node rejection behavior.'
+        )
+        result['prescribedFix']['guidance'] += (
+            '\nObserve traversal and transfer failures together from setup; stop entry generation on failure '
+            'and recheck cancellation after every asynchronous filesystem operation and before opening lazy inputs.'
+        )
+        result['guardrails']['verificationDirective'] += (
+            ' Also fail readdir and delay a later directory read while a write fails; verify no unhandled '
+            'rejection or late input opens, and preserve nested entry paths.'
+        )
     return result
 
 
@@ -99,23 +120,29 @@ def analyze_file(path, command, document, timeout, *, syntax_source=None):
         return []
     deadline = time.monotonic() + min(timeout, 15)
     source = syntax_source if syntax_source is not None else raw
-    proof = query_provider(source, command, deadline)
+    from .provider_directory_ownership import DIRECTORY_RULES, directory_operation
+    proof = query_provider(source, command, deadline,
+                           extra_rules=DIRECTORY_RULES if b'readdir' in raw else ())
     observations = proof.results() if proof.rows else []
     handled = [row for row in observations if row['status'] == 'handled']
     findings = []
     if handled:
-        operations = [(row, finite_operation(proof, row)) for row in handled]
+        operations = []
+        for row in handled:
+            context = operation_context(proof, row)
+            operation = directory_operation(proof, row, context)
+            operations.append((row, operation or finite_operation(proof, context)))
         try:
             evidence, identity = establish(path, deadline)
         except ProviderUnverified as error:
             raise ProviderUnverified('provider input identity unverified: ' + str(error)) from error
-        for observation, call in operations:
+        for observation, (call, operation) in operations:
             findings.append(dict(materialize(call), file=str(path), ruleId=document['id'], severity='error',
                 message='Verified provider-hidden file input has no cancellation owner when the output write fails.',
                 verification={'stage':'provider-stream-input-ownership', 'mechanism':'hidden-input-after-failed-write',
                               **identity, 'constructorLine':observation['constructor_line'],
                               'pipelineLine':observation['pipeline_line'], 'inputLines':observation['input_lines'],
-                              'operation':'finite-flat-await'}))
+                              **operation}))
         evidence.verify()
     if path.read_bytes() != raw:
         raise ValueError('Source changed during provider input ownership analysis')

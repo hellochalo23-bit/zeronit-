@@ -177,6 +177,11 @@ guardrails:
     direct regular source-error bridge, literal-entry addFile calls, end and await transfer. Other lifetime
     shapes are unverified. Its manual guidance requires caller-owned input cancellation and awaited closure;
     no automatic output-only pipeline replacement is supplied.
+    The input-lifetime stage also recognizes a canonical typed local recursive Node directory walker in a
+    module-level named function, with readdir Dirents, for-const-of, path.join, relative paths and awaited
+    recursion/traversal. Exact bodies and bindings are checked. It additionally diagnoses output ownership
+    after traversal failure and unobserved transfer rejection during traversal under strict Node behavior.
+    Different walkers, custom effects and ambiguous cleanup are explicitly unverified.
   verificationDirective: Run real temporary-file teardown on failed writes and bounded queue producer/consumer tests.
     Check descriptor closure, cancellation and task completion without exhausting the machine.
 ---

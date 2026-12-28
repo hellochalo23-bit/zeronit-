@@ -377,11 +377,11 @@ class ProviderProof(OwnershipSyntax):
         return results
 
 
-def query_provider(source, command, deadline):
+def query_provider(source, command, deadline, *, extra_rules=()):
     rows = query_syntax(source, command, deadline,
         {"pattern": "new $PROVIDER($$$ARGS)"}, max_output=MAX_OUTPUT, max_nodes=MAX_NODES,
         extra_rules=[("type-id", {"kind": "type_identifier"}),
-                     ("pause", {"any": [{"kind": "await_expression"}, {"kind": "yield_expression"}]})])
+                     ("pause", {"any": [{"kind": "await_expression"}, {"kind": "yield_expression"}]}), *extra_rules])
     return ProviderProof(source, rows, deadline)
 
 
