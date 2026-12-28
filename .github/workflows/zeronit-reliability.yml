@@ -29,12 +29,15 @@ jobs:
           npm install --prefix "$env:RUNNER_TEMP" --ignore-scripts "@ast-grep/cli-win32-x64-msvc@0.51.0"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "ZERONIT_AST_GREP=$env:RUNNER_TEMP\node_modules\@ast-grep\cli-win32-x64-msvc\ast-grep.exe" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
       - name: Verify all production fixture pairs
         run: python zeronit.py verify
       - name: Exercise the production scanner and failure paths
         shell: pwsh
         run: |
-          foreach ($suite in 'reliability','concurrency_regressions','typed_react_guard','framework_repairs','resource_precision','stream_ownership','listener_ownership','listener_exceptions','ownership_indexes','ownership_transport','promise_executors','importer_prefilter','catalog_publication','report_ranges','review_reporting','github_pr','cli_scanner','domain4','learned_rules','production_domains','scan_scope','pr_features','precision_performance','filesystem_boundaries') {
+          foreach ($suite in 'reliability','concurrency_regressions','typed_react_guard','framework_repairs','resource_precision','stream_ownership','provider_ownership','listener_ownership','listener_exceptions','ownership_indexes','ownership_transport','promise_executors','importer_prefilter','catalog_publication','report_ranges','review_reporting','github_pr','cli_scanner','domain4','learned_rules','production_domains','scan_scope','pr_features','precision_performance','filesystem_boundaries') {
             python -m unittest discover -s tests -p "test_$suite.py" -v
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

@@ -28,9 +28,12 @@ jobs:
           pip install pyyaml
           npm install -g @ast-grep/cli@0.51.0
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
       - name: Verify ownership and promise executors on Linux
         if: ${{ hashFiles('tests/test_ownership_transport.py') != '' }}
-        run: python -B -m unittest tests.test_ownership_transport tests.test_promise_executors -v
+        run: python -B -m unittest tests.test_ownership_transport tests.test_promise_executors tests.test_provider_ownership -v
 
       - name: Resolve ZeroNit Engine
         run: |

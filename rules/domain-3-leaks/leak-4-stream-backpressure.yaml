@@ -149,6 +149,8 @@ causalWhy: pipe already propagates data backpressure, but does not establish pip
   A failed destination can leave a paused source descriptor open; an unhandled error can separately crash a process.
   pipeline coordinates destruction/error propagation for supported streams; this is not an unconditional zero-handle
   guarantee for arbitrary custom streams.
+  A separate verified-provider stage also checks yazl 3.3.1 addFile source errors where the ZipFile emitter is not
+  owned by an output-only pipeline, so an absent provider handler can cause an unhandled Node error.
 prescribedFix:
   before: |-
     const src = fs.createReadStream("input.dat");
@@ -166,6 +168,9 @@ guardrails:
     LEAK-2 and calls inside bare/stream.pipeline. Recognized test callbacks and RxJS and Zod calls with matching
     imports also suppress. Imports provide syntax evidence only, without resolving shadowing or reassignment.
     Stream types, arbitrary HTTP aliases, custom teardown and other .pipe APIs require semantic review.
+    The additional TypeScript provider stage requires exact installed yazl/CRC runtime bytes, standard Node
+    resolution and supported local bindings. Unknown aliases, loaders, graphs, implementations and nontrivial
+    handlers are explicitly incomplete. A direct source-error bridge is not proof of destination-failure input teardown.
   verificationDirective: Run real temporary-file teardown on failed writes and bounded queue producer/consumer tests.
     Check descriptor closure, cancellation and task completion without exhausting the machine.
 ---

@@ -100,8 +100,9 @@ def source_problem(path, *, class_b_candidates=None, stream_candidates=None, lis
         return f'{type(error).__name__}: {error}'
     if class_b_candidates is not None and b'finally' in raw and any(t in raw for t in (b'release',b'putconn')):
         class_b_candidates.add(str(path))
-    if stream_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
-            token in raw for token in (b'createReadStream',b'pipe',b'function')):
+    if stream_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and (
+            all(token in raw for token in (b'createReadStream',b'pipe',b'function')) or
+            all(token in raw for token in (b'yazl',b'ZipFile',b'addFile',b'pipeline',b'createWriteStream'))):
         stream_candidates.add(str(path))
     if listener_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
             token in raw for token in (b'EventEmitter',b'function')) and any(token in raw for token in (b'.on',b'.addListener')):

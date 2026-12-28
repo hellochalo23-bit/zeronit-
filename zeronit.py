@@ -452,9 +452,11 @@ def cmd_heal(args: argparse.Namespace) -> int:
 
 
 class IncompleteReport(RuntimeError):
-    def __init__(self, result):
+    def __init__(self, result, scan_payload=None):
         self.skipped = result.skipped_files
         self.reason = result.error_message or "Skipped files: " + ", ".join(self.skipped[:5])
+        self.scan_payload = dict(scan_payload or {"defectCount": 0, "matches": []})
+        self.scan_payload.update(clean=False, errorMessage=self.reason, skippedFiles=self.skipped)
         super().__init__(self.reason)
 
 
@@ -513,15 +515,13 @@ def generate_report(
                     written.append(p)
             if written:
                 res = scanner.scan_paths([snap])
-                if res.has_error:
-                    raise IncompleteReport(res)
                 # The snapshot has no .git directory. Apply the checkout policy using
                 # repository-relative paths, never the temporary directory name.
                 visible = [m for m in res.matches if not rule_ignored(
                     m.rule_id, Path(m.file).resolve().relative_to(snap.resolve()).as_posix(), policy
                 )]
                 scan_payload = {
-                    "clean": not visible,
+                    "clean": not visible and not res.has_error,
                     "defectCount": len(visible),
                     "ruleSuppressedFindings": len(res.matches) - len(visible),
                     "matches": [
@@ -535,12 +535,12 @@ def generate_report(
                         for m in visible
                     ],
                 }
+                if res.has_error:
+                    raise IncompleteReport(res, scan_payload)
     else:
         scanner = ZeroNitScanner(scope=scope, timeout=60.0 if diff else FULL_SCAN_TIMEOUT, policy_roots=[Path(target)],
                                  inventory_root=None if diff else target)
         res = scanner.scan_diff(target) if diff else scanner.scan_paths([target])
-        if res.has_error:
-            raise IncompleteReport(res)
         allowed_rels = None
         if cr_cfg.get("path_filters"):
             rels = []
@@ -570,6 +570,8 @@ def generate_report(
             "defectCount": len(matches_out),
             "matches": matches_out,
         }
+        if res.has_error:
+            raise IncompleteReport(res, scan_payload)
         if diff:
             import codex_bridge as cb
             dctx = cb.diff_context(target)
@@ -705,8 +707,10 @@ def cmd_report(args: argparse.Namespace) -> int:
     except (cb.BridgeError, OSError, ValueError, RuntimeError) as err:
         print(f"[ZeroNit OPERATIONAL ERROR] Report failed: {err}", file=sys.stderr)
         if out_format == "json" and not out_path:
-            print(json.dumps({"scan": {"clean": False, "defectCount": 0, "matches": [],
-                                      "errorMessage": str(err), "skippedFiles": getattr(err, "skipped", [])}}))
+            payload = getattr(err, 'scan_payload', {
+                "clean": False, "defectCount": 0, "matches": [],
+                "errorMessage": str(err), "skippedFiles": getattr(err, "skipped", [])})
+            print(json.dumps({"scan": payload}))
         return 2
 
     if out_path:
