@@ -151,6 +151,8 @@ causalWhy: pipe already propagates data backpressure, but does not establish pip
   guarantee for arbitrary custom streams.
   A separate verified-provider stage also checks yazl 3.3.1 addFile source errors where the ZipFile emitter is not
   owned by an output-only pipeline, so an absent provider handler can cause an unhandled Node error.
+  A finite flat operation with a direct source-error bridge can separately retain the provider's private
+  file reader if an output write fails while a sufficiently large input is active.
 prescribedFix:
   before: |-
     const src = fs.createReadStream("input.dat");
@@ -171,6 +173,10 @@ guardrails:
     The additional TypeScript provider stage requires exact installed yazl/CRC runtime bytes, standard Node
     resolution and supported local bindings. Unknown aliases, loaders, graphs, implementations and nontrivial
     handlers are explicitly incomplete. A direct source-error bridge is not proof of destination-failure input teardown.
+    A separate input-lifetime stage covers named-function bodies containing only const constructor/transfer,
+    direct regular source-error bridge, literal-entry addFile calls, end and await transfer. Other lifetime
+    shapes are unverified. Its manual guidance requires caller-owned input cancellation and awaited closure;
+    no automatic output-only pipeline replacement is supplied.
   verificationDirective: Run real temporary-file teardown on failed writes and bounded queue producer/consumer tests.
     Check descriptor closure, cancellation and task completion without exhausting the machine.
 ---

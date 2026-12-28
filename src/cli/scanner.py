@@ -704,6 +704,7 @@ class ZeroNitScanner:
         ownership_errors = {}
         ownership_work = [(name, 'stream') for name in analyzed_files.intersection(stream_candidates)]
         ownership_work += [(name, 'provider') for name in analyzed_files.intersection(stream_candidates)]
+        ownership_work += [(name, 'provider-input') for name in analyzed_files.intersection(stream_candidates)]
         ownership_work += [(name, 'listener') for name in analyzed_files.intersection(listener_candidates)]
         for filename, family in sorted(ownership_work):
             path = Path(filename)
@@ -715,6 +716,9 @@ class ZeroNitScanner:
                     document = self.catalog['leak-2-unclosed-stream-descriptor-typescript']
                 elif family == 'provider':
                     from .provider_ownership import analyze_file as analyze_ownership
+                    document = self.catalog['leak-4-stream-backpressure-typescript']
+                elif family == 'provider-input':
+                    from .provider_input_ownership import analyze_file as analyze_ownership
                     document = self.catalog['leak-4-stream-backpressure-typescript']
                 else:
                     from .listener_ownership import analyze_file as analyze_ownership
@@ -796,6 +800,9 @@ class ZeroNitScanner:
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             elif stage == 'provider-stream-error-ownership':
                 from .provider_ownership import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'provider-stream-input-ownership':
+                from .provider_input_ownership import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)

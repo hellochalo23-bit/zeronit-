@@ -61,7 +61,8 @@ class ProviderOwnership(unittest.TestCase):
             entry=project(directory,CLEAN)
             result=self.scanner.scan_paths([entry])
             self.assertFalse(result.has_error,result.error_message)
-            self.assertEqual([m for m in result.matches if m.rule_id==RULE],[])
+            hits=[m for m in result.matches if m.rule_id==RULE]
+            self.assertEqual([m.match_data['verification']['mechanism'] for m in hits],['hidden-input-after-failed-write'])
 
     def test_changed_provider_is_explicitly_unverified_not_a_defect(self):
         with tempfile.TemporaryDirectory() as directory:

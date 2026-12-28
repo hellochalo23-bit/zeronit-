@@ -367,10 +367,22 @@ class ProviderProof(OwnershipSyntax):
             elif len(outputs) != 1 or not files:
                 result['reason'] = 'needs one proven output pipeline and addFile input'
             elif bridges:
-                result.update(status='handled', reason='provider source error bridged to output; destination/input teardown is a separate scope')
+                result.update(status='handled', reason='provider source error bridged to output; destination/input teardown is a separate scope',
+                              constructor_span=span(new), scope_span=span(scope),
+                              input_lines=[c['range']['start']['line'] + 1 for c in files],
+                              input_spans=[span(c) for c in files], pipeline_span=span(outputs[0]),
+                              pipeline_line=outputs[0]['range']['start']['line'] + 1)
             else:
                 result.update(status='candidate', reason='separate provider emitter has no local handler', input_lines=[c['range']['start']['line'] + 1 for c in files], input_spans=[span(c) for c in files], pipeline_line=outputs[0]['range']['start']['line'] + 1)
         return results
+
+
+def query_provider(source, command, deadline):
+    rows = query_syntax(source, command, deadline,
+        {"pattern": "new $PROVIDER($$$ARGS)"}, max_output=MAX_OUTPUT, max_nodes=MAX_NODES,
+        extra_rules=[("type-id", {"kind": "type_identifier"}),
+                     ("pause", {"any": [{"kind": "await_expression"}, {"kind": "yield_expression"}]})])
+    return ProviderProof(source, rows, deadline)
 
 
 def analyze_file(path, command, document, timeout, *, syntax_source=None):
@@ -382,12 +394,8 @@ def analyze_file(path, command, document, timeout, *, syntax_source=None):
         return []
     deadline = time.monotonic() + min(timeout, 15)
     source = syntax_source if syntax_source is not None else raw
-    rows = query_syntax(source, command, deadline,
-        {"pattern": "new $PROVIDER($$$ARGS)"}, max_output=MAX_OUTPUT, max_nodes=MAX_NODES,
-        extra_rules=[("type-id", {"kind": "type_identifier"}),
-                     ("pause", {"any": [{"kind": "await_expression"}, {"kind": "yield_expression"}]})])
-    proof = ProviderProof(source, rows, deadline)
-    observations = proof.results() if rows else []
+    proof = query_provider(source, command, deadline)
+    observations = proof.results() if proof.rows else []
     unresolved = [row for row in observations if row["status"] == "unsupported"]
     if unresolved:
         raise ProviderUnverified("provider ownership unverified: " + unresolved[0]["reason"])
