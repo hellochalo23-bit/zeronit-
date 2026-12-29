@@ -9,6 +9,10 @@ from pathlib import Path
 import codex_bridge as bridge
 
 
+# Construct the inert token at runtime so the fixture source stays alert-free.
+FIXTURE_TOKEN = 'AKIA' + 'Z9X8W7V6U5T4S3R2'
+
+
 class ReportRanges(unittest.TestCase):
     def make_range(self, root, size):
         def git(*args):
@@ -22,7 +26,7 @@ class ReportRanges(unittest.TestCase):
         base=git('rev-parse', 'HEAD')
         (root/'note.txt').write_text('padding\n'*(size//8))
         # An inert fixture token; output must mask it.
-        (root/'source.py').write_text('import requests\nrequests.get(url)\nkey = "AKIAZ9X8W7V6U5T4S3R2"\n')
+        (root/'source.py').write_text(f'import requests\nrequests.get(url)\nkey = "{FIXTURE_TOKEN}"\n')
         git('add', '.')
         git('commit', '-qm', 'head')
         return base
@@ -44,7 +48,10 @@ class ReportRanges(unittest.TestCase):
             report=json.loads(result.stdout)
             self.assertIn('learned-http-no-timeout-python', [m['ruleId'] for m in report['scan']['matches']])
             self.assertIn('SEC-SECRET-AWS', [m['ruleId'] for m in report['secret_findings']])
-            self.assertNotIn('AKIAZ9X8W7V6U5T4S3R2', result.stdout)
+            self.assertNotIn(FIXTURE_TOKEN, result.stdout)
+            aws_findings = [m for m in report['secret_findings'] if m['ruleId'] == 'SEC-SECRET-AWS']
+            self.assertEqual(len(aws_findings), 1)
+            self.assertEqual(aws_findings[0]['masked_preview'], 'AKIA...3R2')
             self.assertEqual(bridge.DEEP_LIMIT, 192*1024)
             context=bridge.range_context(root,base,'HEAD',include_imports=False,report_only=True)
             self.assertGreater(len(json.dumps(context,ensure_ascii=False).encode('utf8')),2*1024*1024)
