@@ -1,0 +1,42 @@
+  private async _openConnectPageInBrowser(clientName: string) {
+    const mcpRelayEndpoint = `${this._wsHost}${this._extensionPath}`;
+    const url = new URL(`chrome-extension://${playwrightExtensionId}/connect.html`);
+    url.searchParams.set('mcpRelayUrl', mcpRelayEndpoint);
+    const client = {
+      name: clientName,
+      // Not used anymore.
+      version: undefined,
+    };
+    url.searchParams.set('client', JSON.stringify(client));
+    url.searchParams.set('protocolVersion', this._protocolVersion.toString());
+    if (this._token)
+      url.searchParams.set('token', this._token);
+    const href = url.toString();
+
+    const channel = registry.isChromiumAlias(this._browserChannel) ? 'chromium' : this._browserChannel;
+    let executablePath = this._executablePath;
+    if (!executablePath) {
+      const executableInfo = registry.findExecutable(channel);
+      if (!executableInfo)
+        throw new Error(`Unsupported channel: "${this._browserChannel}"`);
+      executablePath = executableInfo.executablePath();
+      if (!executablePath)
+        throw new Error(`"${this._browserChannel}" executable not found. Make sure it is installed at a standard location.`);
+    }
+
+    const args: string[] = [];
+    // The default profile dir is not passed explicitly, the browser resolves it on its own.
+    if (this._customUserDataDir)
+      args.push(`--user-data-dir=${this._customUserDataDir}`);
+    if (this._profileDirectory)
+      args.push(`--profile-directory=${this._profileDirectory}`);
+    if (os.platform() === 'linux' && channel === 'chromium')
+      args.push('--no-sandbox');
+    args.push(href);
+    spawn(executablePath, args, {
+      windowsHide: true,
+      detached: true,
+      shell: false,
+      stdio: 'ignore',
+    });
+  }

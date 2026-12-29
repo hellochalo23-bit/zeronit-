@@ -81,7 +81,7 @@ def _delimiter_problem(raw,spans):
         cursor=end
     return 'unclosed source delimiters; analysis incomplete' if stack else None
 
-def source_problem(path, *, class_b_candidates=None, stream_candidates=None, listener_candidates=None, async_candidates=None, read_chain_candidates=None):
+def source_problem(path, *, class_b_candidates=None, stream_candidates=None, listener_candidates=None, async_candidates=None, read_chain_candidates=None, spawn_candidates=None):
     try:
         if path.suffix.lower() not in LANGUAGES:
             return 'unsupported explicit source extension'
@@ -113,6 +113,9 @@ def source_problem(path, *, class_b_candidates=None, stream_candidates=None, lis
     if read_chain_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
             token in raw for token in (b'readFile',b'then')):
         read_chain_candidates.add(str(path))
+    if spawn_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
+            token in raw for token in (b'child_process',b'spawn')):
+        spawn_candidates.add(str(path))
     return None
 
 def syntax_queries(language, _normalized=False):

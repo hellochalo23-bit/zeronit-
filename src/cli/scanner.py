@@ -569,12 +569,13 @@ class ZeroNitScanner:
         listener_candidates=set()
         async_candidates=set()
         read_chain_candidates=set()
+        spawn_candidates=set()
         for name in str_paths:
             problem=('Scan analysis timeout exhausted' if time.perf_counter()>=self._analysis_deadline
                      else source_problem(Path(name),class_b_candidates=class_b_candidates,
                                          stream_candidates=stream_candidates,
                                          listener_candidates=listener_candidates,async_candidates=async_candidates,
-                                         read_chain_candidates=read_chain_candidates))
+                                         read_chain_candidates=read_chain_candidates,spawn_candidates=spawn_candidates))
             if problem:
                 warning=f'Source skipped {name}: {problem}'
                 LOGGER.warning('%s',warning)
@@ -636,7 +637,7 @@ class ZeroNitScanner:
                 raw_matches=[m for m in original_matches if m['file'] not in repairs]+restored
                 analyzed_files.difference_update(rejected)
             repaired_sources.update({name:pair for name,pair in repairs.items() if name not in rejected and
-                                     (name in class_b_candidates or name in stream_candidates or name in listener_candidates or name in async_candidates or name in read_chain_candidates)})
+                                     (name in class_b_candidates or name in stream_candidates or name in listener_candidates or name in async_candidates or name in read_chain_candidates or name in spawn_candidates)})
             if error:
                 elapsed = (time.perf_counter() - start_time) * 1000
                 return ScanResult(
@@ -647,6 +648,9 @@ class ZeroNitScanner:
                     skipped_files=all_skipped + skipped
                 )
             for match in raw_matches:
+                # LOGIC-6 native matches are candidates, never verified findings.
+                if match['ruleId'] == 'logic-6-unowned-child-spawn-typescript':
+                    continue
                 if '_spool_offset' in match:
                     all_raw_matches.append(match)
                     continue
@@ -710,6 +714,7 @@ class ZeroNitScanner:
         ownership_work += [(name, 'provider-input') for name in analyzed_files.intersection(stream_candidates)]
         ownership_work += [(name, 'async-helper') for name in analyzed_files.intersection(async_candidates)]
         ownership_work += [(name, 'read-chain') for name in analyzed_files.intersection(read_chain_candidates)]
+        ownership_work += [(name, 'child-spawn') for name in analyzed_files.intersection(spawn_candidates)]
         ownership_work += [(name, 'listener') for name in analyzed_files.intersection(listener_candidates)]
         for filename, family in sorted(ownership_work):
             path = Path(filename)
@@ -731,6 +736,9 @@ class ZeroNitScanner:
                 elif family == 'read-chain':
                     from .read_chain_failures import analyze_file as analyze_ownership
                     document = self.catalog['ca-4-floating-promise-typescript']
+                elif family == 'child-spawn':
+                    from .child_spawn_failures import analyze_file as analyze_ownership
+                    document = self.catalog['logic-6-unowned-child-spawn-typescript']
                 else:
                     from .listener_ownership import analyze_file as analyze_ownership
                     document = self.catalog['leak-3-event-listener-leak-typescript']
@@ -820,6 +828,9 @@ class ZeroNitScanner:
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             elif stage == 'node-read-chain-failure-ownership':
                 from .read_chain_failures import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'node-child-spawn-error-ownership':
+                from .child_spawn_failures import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)

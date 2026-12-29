@@ -10,6 +10,8 @@ MODULES=('node:http','http','node:fs/promises','fs/promises')
 
 
 def establish(path, deadline, *, modules=MODULES, reviewed_build=False):
+    if reviewed_build not in (False, True, 'child-spawn'):
+        raise ProviderUnverified('Node built-in context unverified: unsupported build purpose')
     if any(os.environ.get(key) for key in ('NODE_OPTIONS','NODE_PATH','TS_NODE_PROJECT',
                                           'TS_NODE_COMPILER_OPTIONS','TSX_TSCONFIG_PATH')):
         raise ProviderUnverified('Node built-in context unverified: custom loader/search environment')
@@ -36,9 +38,11 @@ def establish(path, deadline, *, modules=MODULES, reviewed_build=False):
         if config:
             break
     if reviewed_build:
-        from .node_build_profile import SOURCE, establish as establish_build
-        if relative==SOURCE:
-            evidence.runtime_context=establish_build(evidence,relative,config)
+        from .node_build_profile import SOURCE, SPAWN_SOURCE, establish as establish_build
+        purpose='child-spawn' if reviewed_build=='child-spawn' else 'read-chain'
+        expected_source=SPAWN_SOURCE if purpose=='child-spawn' else SOURCE
+        if relative==expected_source:
+            evidence.runtime_context=establish_build(evidence,relative,config,purpose=purpose)
         elif config:
             _config(evidence,config,modules=modules)
     elif config:

@@ -1,0 +1,68 @@
+{
+  "revision": "cfe490d941f992655948eee8fd4fd94e1c4234bf",
+  "node": "24.20.0",
+  "controls": [
+    {
+      "case": "original-1",
+      "pass": true,
+      "elapsedMs": 832
+    },
+    {
+      "case": "original-2",
+      "pass": true,
+      "elapsedMs": 549
+    },
+    {
+      "case": "original-3",
+      "pass": true,
+      "elapsedMs": 529
+    },
+    {
+      "case": "repair-1",
+      "pass": true,
+      "elapsedMs": 856
+    },
+    {
+      "case": "repair-2",
+      "pass": true,
+      "elapsedMs": 579
+    },
+    {
+      "case": "repair-3",
+      "pass": true,
+      "elapsedMs": 701
+    }
+  ],
+  "success_tests": [
+    {
+      "case": "original",
+      "passed": 1,
+      "actual_chromium_extension": true
+    },
+    {
+      "case": "repair",
+      "passed": 1,
+      "actual_chromium_extension": true
+    }
+  ],
+  "scan_controls": [
+    {
+      "case": "original",
+      "findings": 1
+    },
+    {
+      "case": "repair",
+      "findings": 0
+    }
+  ],
+  "original_bundle_sha256": "829521b67ed7be90c7d6d6098ff39f2241562d47e4ad7ccab13710924a56001d",
+  "repair_bundle_sha256": "9a117d2f27a76eb0c7734a3f129bac9221569661d7a52283cb99b897b13f23bd",
+  "restored_source_sha256": "5f19dfb0034a2877029c36e5a4c665082ff27a1b0af22374f8f796f91d98078d",
+  "restored_bundle_sha256": "829521b67ed7be90c7d6d6098ff39f2241562d47e4ad7ccab13710924a56001d",
+  "tracked_status": "",
+  "application": "Actual built MCP stdio entry, installed SDK1.29, genuine Chromium and built extension; no service doubles or private relay calls",
+  "trigger": "Explicit absolute nonexistent local browser executable in extension mode",
+  "repetitions": "Six original fatal and six repaired error/liveness controls across initial verification and portable replay; two original and two repaired upstream navigation successes across both verification rounds",
+  "initial_selection_error": "First upstream success-test grep was overanchored and found no tests; corrected selection ran the real test",
+  "scope": "Local reproducible configuration failure and feasibility repair, not observed customer outage or deployed upstream change"
+}

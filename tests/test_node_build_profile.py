@@ -15,12 +15,13 @@ from tests.test_read_chain_failures import BROKEN, REPAIRED
 
 
 class NodeBuildProfile(unittest.TestCase):
-    def fixture(self, directory):
+    def fixture(self, directory, *, source_path=profile.SOURCE, code=BROKEN, additional_pins=None):
         root = Path(directory)
         env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
         run = subprocess.run(['git', 'init', '--quiet', str(root)], env=env, capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr.decode('utf8', 'replace'))
         files = {name: ('// fixture '+name+'\n').encode() for name in profile.PINS}
+        files.update({name: ('// fixture '+name+'\n').encode() for name in additional_pins or ()})
         files['package.json'] = b'{"private":true}\n'
         files['packages/playwright-core/package.json'] = b'{"name":"playwright-core"}\n'
         files['tsconfig.json'] = b'{"compilerOptions":{"moduleResolution":"bundler"}}\n'
@@ -28,9 +29,9 @@ class NodeBuildProfile(unittest.TestCase):
             target = root/name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
-        source = root/profile.SOURCE
+        source = root/source_path
         source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_text(BROKEN, encoding='utf8')
+        source.write_text(code, encoding='utf8')
         return source, {name: sha256(raw).hexdigest() for name, raw in files.items()}
 
     def test_paired_scanner_context_and_line_endings(self):
@@ -121,3 +122,69 @@ class NodeBuildProfile(unittest.TestCase):
                     target.write_text('{}', encoding='utf8')
                     with self.assertRaises(ValueError):
                         evidence.verify()
+
+    def spawn_fixture(self, directory):
+        from tests.test_child_spawn_failures import BROKEN as SPAWN_BROKEN
+        source, pins = self.fixture(directory, source_path=profile.SPAWN_SOURCE, code=SPAWN_BROKEN,
+                                    additional_pins=profile.SPAWN_PINS)
+        return source, {k: v for k, v in pins.items() if k in profile.PINS}, {k: pins[k] for k in profile.SPAWN_PINS}
+
+    def test_spawn_profile_pairs_and_normalized_pins(self):
+        from src.cli.scanner import ZeroNitScanner
+        from tests.test_child_spawn_failures import REPAIRED as SPAWN_REPAIRED, STAGE
+        scanner = ZeroNitScanner(scope='all')
+        for crlf in (False, True):
+            with self.subTest(crlf=crlf), tempfile.TemporaryDirectory() as directory:
+                source, pins, extras = self.spawn_fixture(directory)
+                if crlf:
+                    for name in {**pins, **extras}:
+                        target = Path(directory)/name
+                        target.write_bytes(target.read_bytes().replace(b'\n', b'\r\n'))
+                with patch.dict(profile.PINS, pins, clear=True), patch.dict(profile.SPAWN_PINS, extras, clear=True):
+                    result = scanner.scan_paths([source])
+                    self.assertFalse(result.has_error, result.error_message)
+                    hits = [m for m in result.matches if m.match_data.get('verification', {}).get('stage') == STAGE]
+                    self.assertEqual(len(hits), 1)
+                    self.assertEqual(hits[0].match_data['verification']['runtimeContext'], profile.SPAWN_CONTEXT)
+                    source.write_text(SPAWN_REPAIRED, encoding='utf8')
+                    result = scanner.scan_paths([source])
+                    self.assertFalse(result.has_error, result.error_message)
+                    self.assertFalse(result.matches)
+
+    def test_spawn_profile_each_pin_and_missing_config_are_refused(self):
+        for name in {**profile.PINS, **profile.SPAWN_PINS}:
+            for missing in (False, True):
+                with self.subTest(name=name, missing=missing), tempfile.TemporaryDirectory() as directory:
+                    source, pins, extras = self.spawn_fixture(directory)
+                    target = Path(directory)/name
+                    if missing:
+                        target.unlink()
+                    else:
+                        target.write_bytes(target.read_bytes()+b' ')
+                    with patch.dict(profile.PINS, pins, clear=True), patch.dict(profile.SPAWN_PINS, extras, clear=True):
+                        with self.assertRaises(ProviderUnverified):
+                            establish(source, time.monotonic()+5, reviewed_build='child-spawn')
+
+    def test_spawn_profile_purpose_scope_and_ancestor_mutation(self):
+        for changed in ('nearest-config', 'browser', 'pnp', 'loader', 'extra-pin'):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as directory:
+                source, pins, extras = self.spawn_fixture(directory)
+                with patch.dict(profile.PINS, pins, clear=True), patch.dict(profile.SPAWN_PINS, extras, clear=True):
+                    with self.assertRaises(ProviderUnverified):
+                        establish(source, time.monotonic()+5, reviewed_build=True)
+                    with self.assertRaises(ProviderUnverified):
+                        establish(source, time.monotonic()+5, reviewed_build='unsupported')
+                    evidence = establish(source, time.monotonic()+5, reviewed_build='child-spawn')
+                    if changed == 'loader':
+                        with patch.object(os, 'environ', dict(os.environ, NODE_OPTIONS='--import ./custom.mjs')):
+                            with self.assertRaises(ProviderUnverified):
+                                establish(source, time.monotonic()+5, reviewed_build='child-spawn')
+                        continue
+                    target = {'nearest-config': source.parent/'tsconfig.json',
+                              'browser': source.parent/'package.json', 'pnp': source.parent/'.pnp.cjs',
+                              'extra-pin': Path(directory)/next(iter(extras))}[changed]
+                    target.write_text('{"browser":{"child_process":false}}' if changed == 'browser' else '{}')
+                    with self.assertRaises(ValueError):
+                        evidence.verify()
+                    with self.assertRaises(ProviderUnverified):
+                        establish(source, time.monotonic()+5, reviewed_build='child-spawn')
