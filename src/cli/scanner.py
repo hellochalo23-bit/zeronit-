@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import math
 import re
 import shutil
 import stat
@@ -26,11 +27,10 @@ from typing import Any, Dict, List, Optional
 from .compiler import compile_rules, language_bundle
 from .exception_syntax import dependency_path
 from .scan_scope import (WALK_EXCLUDES, filter_rule_ignores, select_targets,
-                         repository_root, load_rule_ignores, bounded_git_command)
+                         repository_root, load_rule_ignores, bounded_git_command, read_git_output, read_inventory)
 from .source_guards import source_problem, syntax_problems, syntax_queries, consume_syntax, LANGUAGES
 from .resource_budget import run_native, native_directory
 from .filesystem_boundary import normal_path, checked_target, check_entry, check_git_tree
-from .exception_verifier import analyze_file, diagnostic_rule
 from .diagnostic_packet import Colors, format_diagnostic_packet, format_terminal_alert
 
 
@@ -43,6 +43,12 @@ PATH_BATCH_SIZE = 250
 NATIVE_BATCH_BYTES = 500_000
 NATIVE_SCAN_THREADS = 1
 LOGGER = logging.getLogger(__name__)
+
+def analyze_file(*args, **kwargs):
+    """Defer the Class B analyzer until Git has released its native allocations."""
+    from .exception_verifier import analyze_file as verify
+    return verify(*args, **kwargs)
+
 
 def _restore_source_match(match, raw):
     """Recover original source text/coordinates after byte-preserving type erasure."""
@@ -174,7 +180,9 @@ class ZeroNitScanner:
 
     def __init__(self, force_compile: bool = False, timeout: float = DEFAULT_TIMEOUT_SECONDS,
                  *, strict_defensive_policy: bool = False, include_prototypes: bool = False,
-                 scope: str = "all", policy_roots=None) -> None:
+                 scope: str = "all", policy_roots=None, inventory_root=None) -> None:
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('Source-analysis time budget must be finite and positive')
         # The CLI knows its target before catalog construction. Run Git while
         # parsed rules and native match buffers are absent from the process.
         self._initial_policies={}
@@ -182,6 +190,12 @@ class ZeroNitScanner:
             root=repository_root(checked_target(target))
             if root is not None and root not in self._initial_policies:
                 self._initial_policies[root]=load_rule_ignores(root)
+        self._initial_inventory = {}
+        if inventory_root is not None:
+            directory = checked_target(inventory_root)
+            repo = repository_root(directory)
+            if repo and directory.is_dir() and not dependency_path(directory):
+                self._initial_inventory[repo] = read_inventory(repo)
         self.catalog, self.compiled_dir, self.sgconfig_path = compile_rules(
             force=force_compile, include_prototypes=include_prototypes, metadata_only=True,
         )
@@ -331,12 +345,35 @@ class ZeroNitScanner:
             text=bundle.read_text(encoding='utf8')
             text+='\n---\n'+'\n---\n'.join(json.dumps(q) for q in syntax_queries(language))
             with tempfile.TemporaryFile() as output:
-                rule=self._combined_directory/(language+'.yml')
-                if not rule.is_file():rule.write_text(text,encoding='utf8')
-                command=self._ast_grep_scan_command();index=command.index('-c')
-                command[index:index+2]=['--rule',str(rule)]
-                command[command.index('--json=compact')]='--json=stream'
-                result=run_native(command+paths,stdout=output,stderr=subprocess.PIPE,cwd=cwd,timeout=self._native_timeout())
+                def run_rules(documents):
+                    source = "\n---\n".join(documents)
+                    fingerprint = sha256(source.encode("utf8")).hexdigest()[:16]
+                    rule = self._combined_directory / (language + "-" + fingerprint + ".yml")
+                    if not rule.is_file():
+                        rule.write_text(source, encoding="utf8")
+                    command = self._ast_grep_scan_command()
+                    index = command.index("-c")
+                    command[index:index+2] = ["--rule", str(rule)]
+                    command[command.index("--json=compact")] = "--json=stream"
+                    start = output.tell()
+                    result = run_native(command+paths, stdout=output, stderr=subprocess.PIPE,
+                                        cwd=cwd, timeout=self._native_timeout())
+                    if (result.returncode not in (0,1)
+                            and any(message in result.stderr for message in
+                                    (b"memory allocation of ", b"has overflowed its stack"))
+                            and len(paths) == 1 and len(documents) > 1):
+                        # Discard output from the failed process. Every rule and syntax
+                        # query is evaluated once across successful, disjoint partitions.
+                        output.seek(start)
+                        output.truncate()
+                        midpoint = len(documents) // 2
+                        first = run_rules(documents[:midpoint])
+                        if first.returncode not in (0,1):
+                            return first
+                        return run_rules(documents[midpoint:])
+                    return result
+
+                result = run_rules(text.split("\n---\n"))
                 if result.returncode not in (0,1):
                     return [],f'ast-grep failed with exit code {result.returncode}: '+result.stderr.decode('utf8','replace')[:300],[]
                 if result.returncode==1 and output.tell()==0:
@@ -363,7 +400,33 @@ class ZeroNitScanner:
         except Exception as error:
             return [],f'Combined native validation failed: {error}',[]
 
-    def _execute_ast_grep_chunk(self, chunk_paths: List[str], *, cwd=None, validate_syntax=False) -> Tuple[List[Dict[str, Any]], Optional[str], List[str]]:
+    def _execute_ast_grep_chunk(self, chunk_paths, *, cwd=None, validate_syntax=False):
+        result = self._execute_ast_grep_chunk_once(
+            chunk_paths, cwd=cwd, validate_syntax=validate_syntax
+        )
+        matches, error, skipped = result
+        # A failed native process contributed no accepted results. Retry smaller
+        # disjoint batches under the same deadline and unchanged memory limits.
+        if not (error and "memory allocation of " in error and len(chunk_paths) > 1):
+            return result
+        midpoint = len(chunk_paths) // 2
+        merged, notices, bad, repairs = [], [], {}, {}
+        for part in (chunk_paths[:midpoint], chunk_paths[midpoint:]):
+            self._last_syntax = ({}, {})
+            rows, failure, warnings = self._execute_ast_grep_chunk(
+                part, cwd=cwd, validate_syntax=validate_syntax
+            )
+            if failure:
+                return [], failure, []
+            merged.extend(rows)
+            notices.extend(warnings)
+            child_bad, child_repairs = self._last_syntax
+            bad.update(child_bad)
+            repairs.update(child_repairs)
+        self._last_syntax = (bad, repairs)
+        return merged, None, notices
+
+    def _execute_ast_grep_chunk_once(self, chunk_paths: List[str], *, cwd=None, validate_syntax=False) -> Tuple[List[Dict[str, Any]], Optional[str], List[str]]:
         """Run ast-grep against a single batch of file/directory paths."""
         if validate_syntax and LANGUAGES[Path(chunk_paths[0]).suffix.lower()]!='python':
             return self._execute_combined_chunk(chunk_paths,cwd=cwd)
@@ -477,7 +540,7 @@ class ZeroNitScanner:
             return ScanResult(matches=[], targets=[], elapsed_ms=elapsed)
 
         original_targets = str_paths
-        inventory = {}
+        inventory, self._initial_inventory = self._initial_inventory, {}
         try:
             scoped_paths, excluded = select_targets(
                 [Path(p) for p in str_paths], self.scope, SUPPORTED_EXTENSIONS, scope_root, inventory=inventory,
@@ -502,9 +565,17 @@ class ZeroNitScanner:
 
         accepted=[]
         class_b_candidates=set()
+        stream_candidates=set()
+        listener_candidates=set()
+        async_candidates=set()
+        read_chain_candidates=set()
+        spawn_candidates=set()
         for name in str_paths:
             problem=('Scan analysis timeout exhausted' if time.perf_counter()>=self._analysis_deadline
-                     else source_problem(Path(name),class_b_candidates=class_b_candidates))
+                     else source_problem(Path(name),class_b_candidates=class_b_candidates,
+                                         stream_candidates=stream_candidates,
+                                         listener_candidates=listener_candidates,async_candidates=async_candidates,
+                                         read_chain_candidates=read_chain_candidates,spawn_candidates=spawn_candidates))
             if problem:
                 warning=f'Source skipped {name}: {problem}'
                 LOGGER.warning('%s',warning)
@@ -565,8 +636,8 @@ class ZeroNitScanner:
                     restored.append(match)
                 raw_matches=[m for m in original_matches if m['file'] not in repairs]+restored
                 analyzed_files.difference_update(rejected)
-            repaired_sources.update({name:pair for name,pair in repairs.items() if name not in rejected and b'finally' in pair[0] and
-                                     any(token in pair[0] for token in (b'release',b'putconn'))})
+            repaired_sources.update({name:pair for name,pair in repairs.items() if name not in rejected and
+                                     (name in class_b_candidates or name in stream_candidates or name in listener_candidates or name in async_candidates or name in read_chain_candidates or name in spawn_candidates)})
             if error:
                 elapsed = (time.perf_counter() - start_time) * 1000
                 return ScanResult(
@@ -577,6 +648,9 @@ class ZeroNitScanner:
                     skipped_files=all_skipped + skipped
                 )
             for match in raw_matches:
+                # LOGIC-6 native matches are candidates, never verified findings.
+                if match['ruleId'] == 'logic-6-unowned-child-spawn-typescript':
+                    continue
                 if '_spool_offset' in match:
                     all_raw_matches.append(match)
                     continue
@@ -634,6 +708,58 @@ class ZeroNitScanner:
                 all_skipped.append(warning)
                 class_b_errors.append(warning)
 
+        ownership_errors = {}
+        ownership_work = [(name, 'stream') for name in analyzed_files.intersection(stream_candidates)]
+        ownership_work += [(name, 'provider') for name in analyzed_files.intersection(stream_candidates)]
+        ownership_work += [(name, 'provider-input') for name in analyzed_files.intersection(stream_candidates)]
+        ownership_work += [(name, 'async-helper') for name in analyzed_files.intersection(async_candidates)]
+        ownership_work += [(name, 'read-chain') for name in analyzed_files.intersection(read_chain_candidates)]
+        ownership_work += [(name, 'child-spawn') for name in analyzed_files.intersection(spawn_candidates)]
+        ownership_work += [(name, 'listener') for name in analyzed_files.intersection(listener_candidates)]
+        for filename, family in sorted(ownership_work):
+            path = Path(filename)
+            try:
+                if time.perf_counter() >= self._analysis_deadline:
+                    raise TimeoutError('Scan analysis timeout exhausted before ownership verification')
+                if family == 'stream':
+                    from .stream_ownership import analyze_file as analyze_ownership
+                    document = self.catalog['leak-2-unclosed-stream-descriptor-typescript']
+                elif family == 'provider':
+                    from .provider_ownership import analyze_file as analyze_ownership
+                    document = self.catalog['leak-4-stream-backpressure-typescript']
+                elif family == 'provider-input':
+                    from .provider_input_ownership import analyze_file as analyze_ownership
+                    document = self.catalog['leak-4-stream-backpressure-typescript']
+                elif family == 'async-helper':
+                    from .async_helper_failures import analyze_file as analyze_ownership
+                    document = self.catalog['ca-4-floating-promise-typescript']
+                elif family == 'read-chain':
+                    from .read_chain_failures import analyze_file as analyze_ownership
+                    document = self.catalog['ca-4-floating-promise-typescript']
+                elif family == 'child-spawn':
+                    from .child_spawn_failures import analyze_file as analyze_ownership
+                    document = self.catalog['logic-6-unowned-child-spawn-typescript']
+                else:
+                    from .listener_ownership import analyze_file as analyze_ownership
+                    document = self.catalog['leak-3-event-listener-leak-typescript']
+                raw = path.read_bytes()
+                repair = repaired_sources.get(filename)
+                if repair and raw != repair[0]:
+                    raise ValueError('Source changed before ownership verification')
+                promoted = analyze_ownership(
+                    path, self.ast_grep_cmd, document,
+                    self._native_timeout(), syntax_source=repair[1] if repair else None,
+                )
+                if repair or raw.startswith(b'\xef\xbb\xbf'):
+                    for match in promoted:
+                        _restore_source_match(match, raw)
+                all_raw_matches.extend(promoted)
+            except Exception as file_error:
+                warning = f'{family.title()} ownership skipped {path}: {file_error}'
+                LOGGER.warning('%s', warning)
+                all_skipped.append(warning)
+                ownership_errors.setdefault(family.title(), []).append(warning)
+
         # Canonical preorder preserves the native outer expression when nested
         # matches share a start, independent of parallel file arrival order.
         all_raw_matches.sort(key=lambda match:(str(match.get('file','')).replace('\\','/').casefold(),
@@ -655,9 +781,23 @@ class ZeroNitScanner:
 
         matches: List[DefectMatch] = []
         visible_matches = filter_rule_ignores(deduped_raw_matches, policy_snapshot=policy_snapshot)
+        frame_error = None
         if any(m.get('ruleId', '').startswith('frame-3-') for m in visible_matches):
-            from .frame_imports import filter_client_only
-            visible_matches = filter_client_only(visible_matches, self.ast_grep_cmd, self._native_timeout(), inventory=inventory)
+            from .frame_imports import FrameProbeError, filter_client_only
+            try:
+                visible_matches = filter_client_only(
+                    visible_matches, self.ast_grep_cmd, self._native_timeout(), inventory=inventory
+                )
+            except FrameProbeError as exc:
+                # Retain every unsuppressed candidate and fail the scan explicitly.
+                frame_error = f"FRAME-3 importer verification incomplete: {exc}"
+        if any(m.get("ruleId", "").startswith("frame-5-") for m in visible_matches):
+            from .cache_partition import filter_partitioned
+            for index, item in enumerate(visible_matches):
+                if item.get("ruleId", "").startswith("frame-5-") and "_spool_offset" in item:
+                    match_spool.seek(item["_spool_offset"])
+                    visible_matches[index] = json.loads(match_spool.readline())
+            visible_matches = filter_partitioned(visible_matches, self.ast_grep_cmd, self._native_timeout())
         total = len(visible_matches)
         for idx, match_item in enumerate(visible_matches, start=1):
             if '_spool_offset' in match_item:
@@ -672,7 +812,26 @@ class ZeroNitScanner:
 
             stage = match_item.get('verification', {}).get('stage')
             if stage in ('class-b-local-exception', 'strict-defensive-policy'):
+                from .exception_verifier import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, policy_warning=stage == 'strict-defensive-policy')
+            elif stage == 'same-file-listener-exception':
+                from .listener_flow import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'provider-stream-error-ownership':
+                from .provider_ownership import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'provider-stream-input-ownership':
+                from .provider_input_ownership import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'async-helper-failure-ownership':
+                from .async_helper_failures import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'node-read-chain-failure-ownership':
+                from .read_chain_failures import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'node-child-spawn-error-ownership':
+                from .child_spawn_failures import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)
             matches.append(DefectMatch(
@@ -684,14 +843,23 @@ class ZeroNitScanner:
 
         elapsed = (time.perf_counter() - start_time) * 1000
         match_spool.close()
+        errors = []
+        if frame_error:
+            errors.append(frame_error)
+        if class_b_errors:
+            errors.append("Class B exception verification incomplete: " + "; ".join(class_b_errors))
+        if ownership_errors:
+            for family, warnings in sorted(ownership_errors.items()):
+                errors.append(f"{family} ownership verification incomplete: " + "; ".join(warnings))
+        if all_skipped and not (class_b_errors or ownership_errors):
+            errors.append("Source verification incomplete; see skippedFiles")
         return ScanResult(
             matches=matches,
             targets=original_targets,
             elapsed_ms=elapsed,
             scope_excluded_files=excluded,
             rule_suppressed_findings=len(deduped_raw_matches) - total,
-            error_message='Class B exception verification incomplete: ' + '; '.join(class_b_errors)
-            if class_b_errors else 'Source verification incomplete; see skippedFiles' if all_skipped else None,
+            error_message="; ".join(errors) or None,
             skipped_files=all_skipped
         )
 
@@ -735,13 +903,7 @@ class ZeroNitScanner:
 
         # 2. Run git status porcelain-v1 -z with untracked-files=all
         try:
-            status_res = subprocess.run(
-                [*bounded_git_command(), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
-                cwd=str(repo_root),
-                capture_output=True,
-                timeout=15.0,
-                check=True
-            )
+            raw_bytes = read_git_output(["status", "--porcelain=v1", "-z", "--untracked-files=all"], repo_root)
         except Exception as e:
             elapsed = (time.perf_counter() - start_time) * 1000
             return DiffTargets(
@@ -751,7 +913,6 @@ class ZeroNitScanner:
             )
 
         # 3. Parse NUL-delimited entries losslessly
-        raw_bytes = status_res.stdout
         tokens = raw_bytes.split(b"\0")
         changed_files: List[Path] = []
         idx = 0

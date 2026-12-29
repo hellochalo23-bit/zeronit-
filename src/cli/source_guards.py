@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 from .resource_budget import run_native, native_directory
+from .ownership_limits import MAX_SOURCE as MAX_OWNERSHIP_SOURCE
 
 MAX_SOURCE_BYTES=1_000_000
 MAX_SYNTAX_ROW_BYTES=2_000_000
@@ -80,7 +81,7 @@ def _delimiter_problem(raw,spans):
         cursor=end
     return 'unclosed source delimiters; analysis incomplete' if stack else None
 
-def source_problem(path, *, class_b_candidates=None):
+def source_problem(path, *, class_b_candidates=None, stream_candidates=None, listener_candidates=None, async_candidates=None, read_chain_candidates=None, spawn_candidates=None):
     try:
         if path.suffix.lower() not in LANGUAGES:
             return 'unsupported explicit source extension'
@@ -99,6 +100,22 @@ def source_problem(path, *, class_b_candidates=None):
         return f'{type(error).__name__}: {error}'
     if class_b_candidates is not None and b'finally' in raw and any(t in raw for t in (b'release',b'putconn')):
         class_b_candidates.add(str(path))
+    if stream_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and (
+            all(token in raw for token in (b'createReadStream',b'pipe',b'function')) or
+            all(token in raw for token in (b'yazl',b'ZipFile',b'addFile',b'pipeline',b'createWriteStream'))):
+        stream_candidates.add(str(path))
+    if listener_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
+            token in raw for token in (b'EventEmitter',b'function')) and any(token in raw for token in (b'.on',b'.addListener')):
+        listener_candidates.add(str(path))
+    if async_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
+            token in raw for token in (b'async',b'await',b'writeFile',b'createServer')):
+        async_candidates.add(str(path))
+    if read_chain_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
+            token in raw for token in (b'readFile',b'then')):
+        read_chain_candidates.add(str(path))
+    if spawn_candidates is not None and path.suffix=='.ts' and len(raw)<=MAX_OWNERSHIP_SOURCE and all(
+            token in raw for token in (b'child_process',b'spawn')):
+        spawn_candidates.add(str(path))
     return None
 
 def syntax_queries(language, _normalized=False):

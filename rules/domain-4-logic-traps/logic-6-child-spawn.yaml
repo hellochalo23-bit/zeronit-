@@ -1,0 +1,73 @@
+id: logic-6-unowned-child-spawn-typescript
+language: typescript
+category: FATAL_CRASH
+severity: HIGH
+markerToken: spawn
+markerTokens: [spawn, child_process]
+matcher:
+  rule:
+    all:
+      - pattern:
+          context: spawn($$$ARGS);
+          selector: expression_statement
+      - inside:
+          kind: program
+          has:
+            any:
+              - pattern: import { spawn } from 'node:child_process'
+              - pattern: import { spawn } from 'child_process'
+            stopBy: end
+          stopBy: end
+founderImpact: A stale browser executable path can terminate the service and disconnect every client using it.
+causalWhy: >-
+  Node spawn returns a ChildProcess before asynchronous startup failure is reported.
+  A bare expression statement discards that child, so this call cannot attach its error listener.
+  When startup emits an unhandled error such as ENOENT, ordinary Node terminates the process.
+  Synchronous try/catch and awaiting an enclosing async method do not own that event.
+  Execution, valid spawn arguments and an actual startup failure are runtime conditions.
+  The native matcher is a candidate query; the application scanner removes its raw results
+  and requires the independent Node import/binding/provider and execution proof before reporting.
+prescribedFix:
+  before: |
+    import { spawn } from 'node:child_process';
+    export async function open(executablePath: string) {
+      spawn(executablePath, [], {windowsHide: true, detached: true, shell: false, stdio: 'ignore'});
+    }
+  after: |
+    import { spawn } from 'node:child_process';
+    export async function open(executablePath: string) {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(executablePath, [], {windowsHide: true, detached: true, shell: false, stdio: 'ignore'});
+        child.once('error', reject);
+        child.once('spawn', () => resolve());
+      });
+    }
+guardrails:
+  scope: >-
+    TypeScript bare imported Node spawn calls with a discarded ChildProcess. Native candidates
+    require the independent node-child-spawn-error-ownership stage. Ordinary unmodified Node
+    built-ins and no external ChildProcess prototype/global error policy patch are assumed.
+    Returned, assigned, awaited, chained and void forms are outside this proof; their silence
+    does not certify error handling. Unknown binding, provider, loader, execution or changed
+    source/config evidence is incomplete. No arbitrary child-process lifecycle certificate.
+  prohibitedModifications:
+    - Do not use a no-op listener that leaves the caller waiting for impossible startup.
+    - Preserve executable, arguments, window visibility, detached, shell and stdio policies.
+    - Do not blind-rewrite callers or remove existing process completion handling.
+  verificationDirective: >-
+    Reproduce missing executable startup through the application, check the caller reports
+    the error and remains usable, and exercise successful startup. The example caller must
+    observe rejection; check downstream errors after successful spawn separately.
+test_broken: |
+  import { spawn } from 'node:child_process';
+  const command = process.argv[1]+'.missing-executable';
+  spawn(command, [], {windowsHide: true, detached: true, shell: false, stdio: 'ignore'});
+test_clean: |
+  import { spawn } from 'node:child_process';
+  const command = process.argv[1]+'.missing-executable';
+  const child = spawn(command, [], {windowsHide: true, detached: true, shell: false, stdio: 'ignore'});
+  child.once('error', error => { console.error(error.message); });
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5

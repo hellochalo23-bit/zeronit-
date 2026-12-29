@@ -139,6 +139,7 @@ class TestGeminiBridge(unittest.TestCase):
             'semantic_reviews': [{
                 'semantic': {
                     'verdict': 'CONFIRMED_BUG',
+                    'verified_outage': True,
                     'semantic_causal_why': 'Causal failure in SQL builder',
                     'founder_view': {'one_sentence_risk': 'Data breach'},
                     'findings': [{'file': 'query.ts', 'line': 20, 'description': 'SQLi'}]

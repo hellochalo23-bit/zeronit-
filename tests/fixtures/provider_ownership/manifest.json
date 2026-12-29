@@ -1,0 +1,32 @@
+{
+  "yazl-index.txt": {
+    "package": "yazl",
+    "original_path": "index.js",
+    "sha256": "73c9e5b6c10dea1892f13f4180be0c11b061b5d60f9937dd4f5cae6a47ec36c2"
+  },
+  "yazl-package.txt": {
+    "package": "yazl",
+    "original_path": "package.json",
+    "sha256": "7b6bb328a96f05a975445488ccd166bfe2de2988fc6d9929045eb9eafdfaee28"
+  },
+  "yazl-LICENSE.txt": {
+    "package": "yazl",
+    "original_path": "LICENSE",
+    "sha256": "b303783d5eb7ca50b853ffa5f145e4e7998fab339831d848f507ca6cd970577a"
+  },
+  "crc-index.txt": {
+    "package": "buffer-crc32",
+    "original_path": "dist/index.cjs",
+    "sha256": "f6f07fba44d572f4290a306300707ca0ca813199c97b81aa87e7b762bfcc721f"
+  },
+  "crc-package.txt": {
+    "package": "buffer-crc32",
+    "original_path": "package.json",
+    "sha256": "938f1de0f2ad17d651a4e6f981b3ba56ab47b3c1ec18378d1504dd63fadb70d0"
+  },
+  "crc-LICENSE.txt": {
+    "package": "buffer-crc32",
+    "original_path": "LICENSE",
+    "sha256": "ddc9158fa20e427bc12fa8e1e6d07c642ed4d2c618607df768b30ae2986b3b7c"
+  }
+}

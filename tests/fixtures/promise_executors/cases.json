@@ -1,0 +1,518 @@
+{
+  "runtime_cases": [
+    {
+      "name": "awaited-rejection",
+      "source": "const pending = new Promise(async (resolve, reject) => {\n  await Promise.reject(new Error(\"write failed\"));\n  resolve(1);\n});\npending.catch(() => {});\n",
+      "expected": 1,
+      "settlement": "pending",
+      "unhandled": 1
+    },
+    {
+      "name": "one-argument-rejection",
+      "source": "const pending = new Promise(async resolve => {\n  await Promise.reject(new Error(\"write failed\"));\n  resolve(1);\n});\npending.catch(() => {});\n",
+      "expected": 1,
+      "settlement": "pending",
+      "unhandled": 1
+    },
+    {
+      "name": "bridged-rejection",
+      "source": "const pending = new Promise((resolve, reject) => {\n  Promise.reject(new Error(\"write failed\")).then(resolve, reject);\n});\npending.catch(() => {});\n",
+      "expected": 0,
+      "settlement": "rejected",
+      "unhandled": 0
+    },
+    {
+      "name": "caught-rejection",
+      "source": "const pending = new Promise(async (resolve, reject) => {\n  try { await Promise.reject(new Error(\"write failed\")); resolve(1); }\n  catch (error) { reject(error); }\n});\npending.catch(() => {});\n",
+      "expected": 0,
+      "settlement": "rejected",
+      "unhandled": 0
+    },
+    {
+      "name": "harmless-async-resolve",
+      "source": "const pending = new Promise(async (resolve, reject) => { resolve(1); });\npending.catch(() => {});\n",
+      "expected": 0,
+      "settlement": "fulfilled",
+      "unhandled": 0
+    },
+    {
+      "name": "custom-constructor-await",
+      "source": "class Promise {\n  constructor(executor) {\n    return new globalThis.Promise((resolve, reject) => {\n      globalThis.Promise.resolve(executor(resolve, reject)).catch(reject);\n    });\n  }\n  static reject(error) { return globalThis.Promise.reject(error); }\n}\nconst pending = new Promise(async (resolve, reject) => {\n  await Promise.reject(new Error(\"write failed\"));\n  resolve(1);\n});\npending.catch(() => {});\n",
+      "expected": 0,
+      "settlement": "rejected",
+      "unhandled": 0
+    },
+    {
+      "name": "custom-constructor-throw",
+      "source": "class Promise {\n  constructor(executor) {\n    return new globalThis.Promise((resolve, reject) => {\n      globalThis.Promise.resolve(executor(resolve, reject)).catch(reject);\n    });\n  }\n}\nconst pending = new Promise(async (resolve, reject) => { throw new Error(\"write failed\"); });\npending.catch(() => {});\n",
+      "expected": 0,
+      "settlement": "rejected",
+      "unhandled": 0
+    },
+    {
+      "name": "original-direct-throw",
+      "source": "const pending=new Promise(async(resolve,reject)=>{throw new Error(\"write failed\");});\n\npending.catch(() => {});\n",
+      "expected": 1,
+      "settlement": "pending",
+      "unhandled": 1
+    },
+    {
+      "name": "escaped-custom-constructor",
+      "source": "class Pr\\u006fmise {\n  constructor(executor) {\n    return new globalThis.Promise((resolve, reject) => {\n      globalThis.Promise.resolve(executor(resolve, reject)).catch(reject);\n    });\n  }\n}\nconst pending = new Promise(async (resolve, reject) => { throw new Error(\"write failed\"); });\npending.catch(() => {});\n",
+      "expected": 0,
+      "settlement": "rejected",
+      "unhandled": 0
+    },
+    {
+      "name": "modified-reject-resolves",
+      "source": "Promise.reject = value => Promise.resolve(value);\nconst pending = new Promise(async (resolve, reject) => {\n  await Promise.reject(new Error(\"write failed\"));\n  resolve(1);\n});\npending.catch(() => {});\n",
+      "expected": 0,
+      "settlement": "fulfilled",
+      "unhandled": 0
+    }
+  ],
+  "binding_matrix": [
+    {
+      "name": "class-binding",
+      "source": "class Promise {}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "unrelated-class",
+      "source": "function unrelated(){class Promise {}}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "function-binding",
+      "source": "function Promise() {}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "unrelated-parameter",
+      "source": "function unrelated(Promise) {}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "function-parameter",
+      "source": "function run(Promise){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "method-parameter",
+      "source": "class Service { run(Promise){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });} }",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "bare-arrow-parameter",
+      "source": "const run = Promise => new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "unrelated-bare-arrow",
+      "source": "const run = Promise => 1;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "object-pattern",
+      "source": "const {Promise}=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "renamed-object-pattern",
+      "source": "const {Other:Promise}=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "property-key-is-not-binding",
+      "source": "const {Promise:Other}=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "default-rhs-is-not-binding",
+      "source": "const {Other=Promise}=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "nested-pattern",
+      "source": "const {outer:{items:[{Ctor:Promise}]}}=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "destructured-parameter",
+      "source": "function run({Promise}){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "nested-destructured-parameter",
+      "source": "function run({outer:[Promise]}){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "default-parameter",
+      "source": "function run(Promise=custom){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "block-local-and-global",
+      "source": "{let Promise=custom; new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "hoisted-var",
+      "source": "function run(){if(flag){var Promise=custom;} new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "unrelated-var",
+      "source": "function unrelated(){var Promise=custom;}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "catch-local",
+      "source": "try{work();}catch(Promise){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "catch-does-not-leak",
+      "source": "try{work();}catch(Promise){}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "named-function-local",
+      "source": "const run=function Promise(){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });};",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "named-function-does-not-leak",
+      "source": "const run=function Promise(){};\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "named-class-local",
+      "source": "const Other=class Promise{run(){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}};",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "named-class-does-not-leak",
+      "source": "const Other=class Promise{};\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "default-import",
+      "source": "import Promise from \"custom\";\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "namespace-import",
+      "source": "import * as Promise from \"custom\";\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "named-import",
+      "source": "import {Promise} from \"custom\";\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "aliased-import",
+      "source": "import {Ctor as Promise} from \"custom\";\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "imported-key-is-not-binding",
+      "source": "import {Promise as Other} from \"custom\";\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "typescript-param",
+      "source": "function run(Promise: unknown){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}",
+      "expected": 0,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "name": "type-alias-is-not-runtime",
+      "source": "type Promise=number;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "name": "interface-is-not-runtime",
+      "source": "interface Promise {}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "name": "default-type-import",
+      "source": "import type Promise from \"custom\";\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "name": "named-type-import",
+      "source": "import {type Promise} from \"custom\";\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "name": "constructor-write",
+      "source": "Promise=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "global-constructor-write",
+      "source": "globalThis.Promise=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "unrelated-property-write",
+      "source": "other.Promise=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "for-of-binding",
+      "source": "for(const Promise of values){new Promise(async (resolve,reject) => { throw new Error(\"failed\"); });}",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "for-of-does-not-leak",
+      "source": "for(const Promise of values){}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "for-var-hoists",
+      "source": "for(var Promise of values){}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "default-binding",
+      "source": "const {Promise=custom}=values;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "array-binding",
+      "source": "const [Promise]=values;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "rest-binding",
+      "source": "const {...Promise}=values;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "typescript-enum",
+      "source": "enum Promise { Value }\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "name": "typescript-namespace",
+      "source": "namespace Promise { export const value=1; }\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "name": "typescript-import-require",
+      "source": "import Promise = require(\"custom\");\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "name": "escaped-binding",
+      "source": "class Pr\\u006fmise {}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "escaped-curly-binding",
+      "source": "class Pr\\u{6f}mise {}\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 0,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    },
+    {
+      "name": "modified-reject-does-not-hide-throw",
+      "source": "Promise.reject=custom;\nnew Promise(async (resolve,reject) => { throw new Error(\"failed\"); });",
+      "expected": 1,
+      "languages": [
+        "javascript",
+        "typescript"
+      ]
+    }
+  ]
+}

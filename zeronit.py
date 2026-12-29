@@ -64,11 +64,16 @@ def cmd_rules(args: argparse.Namespace) -> int:
     return 0
 
 
+FULL_SCAN_TIMEOUT = 300.0
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
     recompile = getattr(args, "recompile", False)
-    timeout = getattr(args, "timeout", 60.0)
     quiet = getattr(args, "quiet", False)
     is_diff = getattr(args, "diff", False)
+    timeout = getattr(args, "timeout", None)
+    if timeout is None:
+        timeout = 60.0 if is_diff else FULL_SCAN_TIMEOUT
     path = getattr(args, "path", ".")
     is_json = getattr(args, "json", False)
     is_promptbox = getattr(args, "promptbox", False)
@@ -81,9 +86,12 @@ def cmd_scan(args: argparse.Namespace) -> int:
                                  strict_defensive_policy=getattr(args, "strict_defensive_policy", False),
                                  include_prototypes=getattr(args, "include_prototypes", False),
                                  scope=getattr(args, "scope", "backend"),
-                                 policy_roots=[Path(path or '.')])
+                                 policy_roots=[Path(path or '.')],
+                                 inventory_root=None if is_diff else path or '.')
     except (OSError, ValueError, RuntimeError, TypeError) as error:
         print(f'[ZeroNit OPERATIONAL ERROR] {error}', file=sys.stderr)
+        if is_json:
+            print(json.dumps(dict(clean=False, defectCount=0, matches=[], skippedFiles=[], errorMessage=str(error))))
         return 2
     
     if is_diff:
@@ -362,17 +370,22 @@ def cmd_review(args: argparse.Namespace) -> int:
         else:
             result["secret_findings"] = scan_diff_secrets(changes.get("tracked_git_diff", ""))
 
+    from src.cli.review_state import with_review_summary
+    result.setdefault("review_mode", "deep" if deep_review else "candidate")
+    with_review_summary(result)
+    result_code = 2 if result["review_summary"]["status"] == "incomplete" else 0
+
     if out_format == "json":
         print(json.dumps(result, indent=2, ensure_ascii=True))
-        return 0
+        return result_code
     if out_format == "markdown":
         from src.cli.pr_features import format_markdown_report
         print(format_markdown_report(result))
-        return 0
+        return result_code
     if out_format == "sarif":
         from src.cli.pr_features import format_sarif_report
         print(json.dumps(format_sarif_report(result), indent=2, ensure_ascii=True))
-        return 0
+        return result_code
 
     print_banner(quiet)
     reviews = result.get("semantic_reviews", [])
@@ -387,7 +400,8 @@ def cmd_review(args: argparse.Namespace) -> int:
         founder = semantic.get("founder_view", {})
         if founder.get("one_sentence_risk"):
             print(f"{Colors.CYAN}Founder Risk:{Colors.RESET} {founder['one_sentence_risk']}")
-        findings = semantic.get("findings", [])
+        from src.cli.review_state import collect_semantic_findings
+        findings = collect_semantic_findings({"semantic_reviews": [rev]})
         if findings:
             print(f"\n{Colors.BOLD}Confirmed Findings ({len(findings)}):{Colors.RESET}")
             for f in findings:
@@ -412,7 +426,11 @@ def cmd_review(args: argparse.Namespace) -> int:
                 print(f"    • Finding #{r.get('index')}: {r.get('reason')}")
         print()
 
-    return 0
+    print(f"Review status: {result['review_summary']['status']}; scope: {result['review_summary']['scope']}")
+    print(f"Evidence: {result['review_summary']['evidence_basis']}")
+    for reason in result["review_summary"]["reasons"]:
+        print(f"  {reason}")
+    return result_code
 
 
 def cmd_heal(args: argparse.Namespace) -> int:
@@ -431,6 +449,15 @@ def cmd_heal(args: argparse.Namespace) -> int:
         return 2
     print(json.dumps(res, indent=2, ensure_ascii=True))
     return 0
+
+
+class IncompleteReport(RuntimeError):
+    def __init__(self, result, scan_payload=None):
+        self.skipped = result.skipped_files
+        self.reason = result.error_message or "Skipped files: " + ", ".join(self.skipped[:5])
+        self.scan_payload = dict(scan_payload or {"defectCount": 0, "matches": []})
+        self.scan_payload.update(clean=False, errorMessage=self.reason, skippedFiles=self.skipped)
+        super().__init__(self.reason)
 
 
 def generate_report(
@@ -458,11 +485,19 @@ def generate_report(
 
     secret_findings: list[dict] = []
     scan_payload: dict = {"clean": True, "defectCount": 0, "matches": []}
+    commit_range = None
 
-    scanner = ZeroNitScanner(scope=scope, policy_roots=[Path(target)])
     if base_ref:
         import codex_bridge as cb
-        ctx = cb.range_context(target, base_ref, head_ref or "HEAD")
+        from src.cli.filesystem_boundary import checked_target
+        from src.cli.scan_scope import load_rule_ignores, repository_root, rule_ignored
+
+        root = repository_root(checked_target(target))
+        # Only changed files are scanned. Resolve imports later from the pinned Git backend.
+        ctx = cb.range_context(target, base_ref, head_ref or "HEAD", include_imports=False, report_only=True)
+        commit_range = {"base": ctx.get("base_commit"), "head": ctx.get("head_commit")}
+        policy = load_rule_ignores(root, reviewed_revision=ctx.get("head_commit")) if root else {}
+        scanner = ZeroNitScanner(scope=scope)
         secret_findings = scan_diff_secrets(ctx.get("unified_diff", ""))
         with tempfile.TemporaryDirectory(prefix="zeronit-report-") as tmp:
             snap = Path(tmp)
@@ -480,9 +515,15 @@ def generate_report(
                     written.append(p)
             if written:
                 res = scanner.scan_paths([snap])
+                # The snapshot has no .git directory. Apply the checkout policy using
+                # repository-relative paths, never the temporary directory name.
+                visible = [m for m in res.matches if not rule_ignored(
+                    m.rule_id, Path(m.file).resolve().relative_to(snap.resolve()).as_posix(), policy
+                )]
                 scan_payload = {
-                    "clean": res.clean,
-                    "defectCount": len(res.matches),
+                    "clean": not visible and not res.has_error,
+                    "defectCount": len(visible),
+                    "ruleSuppressedFindings": len(res.matches) - len(visible),
                     "matches": [
                         {
                             "ruleId": m.rule_id,
@@ -491,10 +532,14 @@ def generate_report(
                             "match": m.match_data,
                             "packet": m.diagnostic_packet,
                         }
-                        for m in res.matches
+                        for m in visible
                     ],
                 }
+                if res.has_error:
+                    raise IncompleteReport(res, scan_payload)
     else:
+        scanner = ZeroNitScanner(scope=scope, timeout=60.0 if diff else FULL_SCAN_TIMEOUT, policy_roots=[Path(target)],
+                                 inventory_root=None if diff else target)
         res = scanner.scan_diff(target) if diff else scanner.scan_paths([target])
         allowed_rels = None
         if cr_cfg.get("path_filters"):
@@ -525,6 +570,8 @@ def generate_report(
             "defectCount": len(matches_out),
             "matches": matches_out,
         }
+        if res.has_error:
+            raise IncompleteReport(res, scan_payload)
         if diff:
             import codex_bridge as cb
             dctx = cb.diff_context(target)
@@ -538,12 +585,10 @@ def generate_report(
         from src.cli.symbol_graph import AliasResolver, DiskBackend, GitBackend
         from src.cli.taint_flow import FLOW_GUARDED_SAFE, analyze_match_flow, scan_multi_hop_taint
         if base_ref and ctx.get("head_commit"):
-            import subprocess as _sp
+            from src.cli.scan_scope import read_git_output
+
             def _git_rep(*gargs: str) -> str:
-                r = _sp.run(["git", *gargs], cwd=cfg_root, capture_output=True, timeout=30)
-                if r.returncode:
-                    raise RuntimeError("git failed")
-                return r.stdout.decode("utf-8")
+                return read_git_output(gargs, root or cfg_root, timeout=30).decode("utf-8")
             g_backend = GitBackend(_git_rep, ctx["head_commit"])
         else:
             g_backend = DiskBackend(cfg_root)
@@ -622,10 +667,14 @@ def generate_report(
 
     bundle = {
         "scan": scan_payload,
+        "review_mode": "scan",
+        "commit_range": commit_range,
         "secret_findings": secret_findings,
         "semantic_reviews": [],
         "coderabbit_config": cr_cfg or None,
     }
+    from src.cli.review_state import with_review_summary
+    with_review_summary(bundle)
     if out_format == "sarif":
         return json.dumps(format_sarif_report(bundle, secret_findings=secret_findings), indent=2, ensure_ascii=True)
     if out_format == "json":
@@ -657,6 +706,11 @@ def cmd_report(args: argparse.Namespace) -> int:
         )
     except (cb.BridgeError, OSError, ValueError, RuntimeError) as err:
         print(f"[ZeroNit OPERATIONAL ERROR] Report failed: {err}", file=sys.stderr)
+        if out_format == "json" and not out_path:
+            payload = getattr(err, 'scan_payload', {
+                "clean": False, "defectCount": 0, "matches": [],
+                "errorMessage": str(err), "skippedFiles": getattr(err, "skipped", [])})
+            print(json.dumps({"scan": payload}))
         return 2
 
     if out_path:
@@ -741,7 +795,7 @@ def main(*, enforce_budget=False) -> int:
     scan_p.add_argument("--json", action="store_true", help="Output machine-readable JSON array")
     scan_p.add_argument("-q", "--quiet", action="store_true", help="Suppress banner and non-essential output")
     scan_p.add_argument("--recompile", action="store_true", help="Force recompile Master Error Book YAML rules")
-    scan_p.add_argument("--timeout", type=float, default=60.0, help="Source-analysis time budget in seconds (excludes CLI startup and Git discovery)")
+    scan_p.add_argument("--timeout", type=float, default=None, help="Source-analysis time budget in seconds (excludes CLI startup and Git discovery)")
     scan_p.add_argument("--strict-defensive-policy", action="store_true",
                         help="Report uncontained external or unresolved LEAK-1 cleanup calls")
     scan_p.add_argument("--fix", action="store_true", default=argparse.SUPPRESS,

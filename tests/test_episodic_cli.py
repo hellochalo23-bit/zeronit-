@@ -80,5 +80,5 @@ class EpisodicCLI(unittest.TestCase):
                 with patch.object(sys, 'argv', ['zeronit', 'scan', str(root), '--json']):
                     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
                         self.assertEqual(zeronit.main(), 2)
-            self.assertEqual(output.getvalue(), '')
+            self.assertFalse(json.loads(output.getvalue())['clean'])
             self.assertIn('OPERATIONAL ERROR', errors.getvalue())

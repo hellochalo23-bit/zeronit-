@@ -71,6 +71,9 @@ def format_diagnostic_packet(match: Dict[str, Any], rule: Dict[str, Any]) -> str
     report_title = "ZeroNit Defensive Policy Warning" if policy_warning else "ZeroNit Surgical Diagnostic Report"
     explanation = "Why the policy flagged this cleanup" if policy_warning else "Why this will fail at runtime"
     id_label = "Rule ID" if policy_warning else "Defect ID"
+    guidance = prescribed.get('guidance')
+    fix_section = (f"**5. Remediation guidance**:\n{guidance}" if guidance else
+                   f"**5. Prescribed Reference Fix (Pattern)**:\n```{lang}\n{action_header}\n{after_code}\n```")
     packet = f"""🚨 **{report_title}** ({id_label}: `{rule_id}`)
 
 **1. Location**: `{file_path}` (Lines {start_line}–{end_line})
@@ -79,11 +82,7 @@ def format_diagnostic_packet(match: Dict[str, Any], rule: Dict[str, Any]) -> str
 **4. {explanation}**:
    {causal_why}
 
-**5. Prescribed Reference Fix (Pattern)**:
-```{lang}
-{action_header}
-{after_code}
-```
+{fix_section}
 
 **6. Guardrails (Strict Constraints)**:
 {guardrail_lines}
@@ -144,6 +143,12 @@ def format_terminal_alert(match: Dict[str, Any], rule: Dict[str, Any], index: in
     # Prescribed Fix
     prescribed = rule.get("prescribedFix", {})
     after_code = prescribed.get("after", "").strip()
+    guidance = prescribed.get('guidance')
+    if guidance:
+        card.append(f"{sev_color}├{'─'*78}┤{Colors.RESET}")
+        card.append(f"│ {Colors.GREEN}{Colors.BOLD}Remediation guidance:{Colors.RESET}")
+        for line in guidance.splitlines():
+            card.append(f"│   {line}")
     if after_code:
         card.append(f"{sev_color}├{'─'*78}┤{Colors.RESET}")
         card.append(f"│ {Colors.GREEN}{Colors.BOLD}Prescribed Reference Fix Pattern:{Colors.RESET}")

@@ -56,6 +56,269 @@ matcher:
                 stopBy: neighbor
           stopBy: neighbor
         stopBy: end
+    # Exact typed Map eviction/recency bodies with binding and capacity checks.
+    # These exclusions assume ordinary, unmodified built-in Map operations.
+    - not:
+        all:
+        - inside:
+            any:
+            - all:
+              - pattern:
+                  context: |-
+                    async function probe() {
+                      if ($CACHE.has($KEY)) { $CACHE.delete($KEY); } else {
+                        while ($CACHE.size >= $CAPACITY) {
+                          const $OLDEST = $CACHE.keys().next().value;
+                          if ($OLDEST === undefined) break;
+                          $CACHE.delete($OLDEST);
+                        }
+                      }
+                      $CACHE.set($KEY, $VALUE);
+                    }
+                  selector: statement_block
+              - inside:
+                  kind: program
+                  has:
+                    all:
+                    - pattern: const $CAPACITY = $LIMIT;
+                    - has:
+                        kind: variable_declarator
+                        has:
+                          field: value
+                          all:
+                          - pattern: $LIMIT
+                          - kind: number
+                          - regex: ^[1-9][0-9]{0,5}$
+                    stopBy: neighbor
+                  stopBy: end
+              - not:
+                  any:
+                  - inside:
+                      any:
+                      - kind: function_declaration
+                      - kind: function_expression
+                      - kind: arrow_function
+                      - kind: method_definition
+                      has:
+                        field: parameters
+                        kind: formal_parameters
+                        has:
+                          all:
+                          - kind: identifier
+                          - pattern: $CAPACITY
+                          stopBy: end
+                      stopBy: end
+                  - inside:
+                      kind: catch_clause
+                      has:
+                        field: parameter
+                        any:
+                        - all:
+                          - kind: identifier
+                          - pattern: $CAPACITY
+                        - has:
+                            all:
+                            - kind: identifier
+                            - pattern: $CAPACITY
+                            stopBy: end
+                      stopBy: end
+                  - inside:
+                      kind: statement_block
+                      has:
+                        kind: variable_declarator
+                        has:
+                          field: name
+                          any:
+                          - all:
+                            - kind: identifier
+                            - pattern: $CAPACITY
+                          - has:
+                              all:
+                              - kind: identifier
+                              - pattern: $CAPACITY
+                              stopBy: end
+                        stopBy: end
+                      stopBy: end
+              - inside:
+                  any:
+                  - kind: function_declaration
+                  - kind: function_expression
+                  - kind: arrow_function
+                  - kind: method_definition
+                  has:
+                    field: parameters
+                    has:
+                      pattern:
+                        context: 'function probe($KEY: string) {}'
+                        selector: required_parameter
+                      stopBy: neighbor
+                  stopBy: end
+            - pattern:
+                context: |-
+                  async function probe() {
+                    const $VALUE = $CACHE.get($KEY);
+                    if ($VALUE === undefined) return undefined;
+                    $CACHE.delete($KEY);
+                    $CACHE.set($KEY, $VALUE);
+                    return $VALUE;
+                  }
+                selector: statement_block
+            stopBy: end
+        - inside:
+            kind: program
+            has:
+              pattern: const $CACHE = new Map<string, $TYPE>();
+              stopBy: neighbor
+            not:
+              has:
+                any:
+                - kind: variable_declarator
+                  has:
+                    field: name
+                    any:
+                    - all:
+                      - any:
+                        - kind: identifier
+                        - kind: type_identifier
+                      - regex: ^(Map|undefined)$
+                    - has:
+                        all:
+                        - any:
+                          - kind: identifier
+                          - kind: type_identifier
+                        - regex: ^(Map|undefined)$
+                        stopBy: end
+                - kind: function_declaration
+                  has:
+                    field: name
+                    any:
+                    - all:
+                      - any:
+                        - kind: identifier
+                        - kind: type_identifier
+                      - regex: ^(Map|undefined)$
+                    - has:
+                        all:
+                        - any:
+                          - kind: identifier
+                          - kind: type_identifier
+                        - regex: ^(Map|undefined)$
+                        stopBy: end
+                - kind: class_declaration
+                  has:
+                    field: name
+                    any:
+                    - all:
+                      - any:
+                        - kind: identifier
+                        - kind: type_identifier
+                      - regex: ^(Map|undefined)$
+                    - has:
+                        all:
+                        - any:
+                          - kind: identifier
+                          - kind: type_identifier
+                        - regex: ^(Map|undefined)$
+                        stopBy: end
+                - kind: catch_clause
+                  has:
+                    field: parameter
+                    any:
+                    - all:
+                      - any:
+                        - kind: identifier
+                        - kind: type_identifier
+                      - regex: ^(Map|undefined)$
+                    - has:
+                        all:
+                        - any:
+                          - kind: identifier
+                          - kind: type_identifier
+                        - regex: ^(Map|undefined)$
+                        stopBy: end
+                - kind: formal_parameters
+                  has:
+                    all:
+                    - any:
+                      - kind: identifier
+                      - kind: type_identifier
+                    - regex: ^(Map|undefined)$
+                    stopBy: end
+                - kind: import_clause
+                  has:
+                    all:
+                    - any:
+                      - kind: identifier
+                      - kind: type_identifier
+                    - regex: ^(Map|undefined)$
+                    stopBy: end
+                - pattern: Map = $OTHER
+                - pattern: Map.prototype.$METHOD = $OTHER
+                - pattern: $CACHE.$METHOD = $OTHER
+                - pattern: $CACHE[$METHOD] = $OTHER
+                - all:
+                  - kind: identifier
+                  - regex: ^eval$
+                - pattern: Object.assign($CACHE, $$$PROOF_ARGS)
+                - pattern: Object.defineProperty($CACHE, $$$PROOF_ARGS)
+                - pattern: Object.assign(Map.prototype, $$$PROOF_ARGS)
+                - pattern: Object.defineProperty(Map.prototype, $$$PROOF_ARGS)
+                - all:
+                  - any:
+                    - kind: identifier
+                    - kind: type_identifier
+                    - kind: shorthand_property_identifier_pattern
+                  - regex: \\
+                stopBy: end
+            stopBy: end
+        - not:
+            any:
+            - inside:
+                any:
+                - kind: function_declaration
+                - kind: function_expression
+                - kind: arrow_function
+                - kind: method_definition
+                has:
+                  field: parameters
+                  kind: formal_parameters
+                  has:
+                    all:
+                    - kind: identifier
+                    - pattern: $CACHE
+                    stopBy: end
+                stopBy: end
+            - inside:
+                kind: catch_clause
+                has:
+                  field: parameter
+                  any:
+                  - all:
+                    - kind: identifier
+                    - pattern: $CACHE
+                  - has:
+                      all:
+                      - kind: identifier
+                      - pattern: $CACHE
+                      stopBy: end
+                stopBy: end
+            - inside:
+                kind: statement_block
+                has:
+                  kind: variable_declarator
+                  has:
+                    field: name
+                    any:
+                    - all:
+                      - kind: identifier
+                      - pattern: $CACHE
+                    - has:
+                        all:
+                        - kind: identifier
+                        - pattern: $CACHE
+                        stopBy: end
+                  stopBy: end
+                stopBy: end
     - not:
         inside:
           any:
@@ -331,9 +594,12 @@ guardrails:
   - Confirm collection identity, module lifetime, dynamic key space and production growth before publishing a candidate.
   scope: Built-in Map or empty object declared directly by module const/let/var, written inside functions. Recognizes
     direct same-function size >=/> capacity with oldest-key delete. Direct local declarations suppress a shadow
-    candidate. Direct literal keys and same-module literal const keys suppress. Imported test-runner callbacks and
-    Vitest mock factories suppress in lexical scope. No general type resolution, parameters-shadow analysis, exported declarations, aliases, inter-procedural
-    policy, arbitrary TTL/eviction or capacity-value evaluation. Bounded library constructors are outside positive
+    candidate. An additional exact whole-block eviction/recency exclusion requires a module-const Map<string,V>,
+    ordinary built-in operations, binding hygiene and, for eviction, a positive decimal module-const capacity of
+    at most six digits and a string key parameter. Direct literal keys and same-module literal const keys suppress.
+    Imported test-runner callbacks and Vitest mock factories suppress in lexical scope. No general type resolution,
+    parameter-shadow analysis outside the new exclusion, exported declarations, aliases, inter-procedural policy,
+    arbitrary TTL/eviction or general capacity evaluation. Bounded library constructors are outside positive
     built-in acquisition, not universally certified safe.
   verificationDirective: Run 1,000 distinct keys with actual built-in collections; assert unbounded retention versus
     per-insertion capacity <=50. Verify eviction identity, recency where claimed, and task/teardown ownership without

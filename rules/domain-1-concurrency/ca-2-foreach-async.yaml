@@ -56,6 +56,23 @@ matcher:
               any:
               - kind: await_expression
               - kind: throw_statement
+              # Suppress only operations in the body of a local try with a handler.
+              # A catch or finally block can itself reject the callback promise.
+              not:
+                inside:
+                  kind: statement_block
+                  inside:
+                    field: body
+                    kind: try_statement
+                    has:
+                      field: handler
+                      kind: catch_clause
+                  stopBy:
+                    any:
+                    - kind: arrow_function
+                    - kind: function_expression
+                    - kind: function_declaration
+                    - kind: method_definition
               stopBy:
                 any:
                 - kind: arrow_function
@@ -72,13 +89,11 @@ matcher:
             - inside:
                 kind: program
                 has:
-                  pattern: async function $FN($$$FN_PARAMS) { $$$FN_BODY }
+                  any:
+                    - pattern: async function $FN($$$FN_PARAMS) { $$$FN_BODY }
+                    - pattern: "async function $FN($$$FN_PARAMS): $RET { $$$FN_BODY }"
                   stopBy: end
                 stopBy: end
-        - not:
-            has:
-              kind: catch_clause
-              stopBy: end
         stopBy:
           any:
           - kind: arrow_function
@@ -111,9 +126,8 @@ guardrails:
     expression statements; named callbacks, aliases, result-storage flows, and shadowed
     methods need separate verification.
   - The callback must contain an await or throw, or directly return a call to a same-file
-    async declaration; callbacks containing a catch clause are conservatively excluded,
-    including partially caught or still-rethrowing cases that need separate semantic
-    review.
+    async declaration. Exclude awaits and throws protected by a local try/catch.
+    Check whether a rethrow or later operation still escapes the callback.
   scope: SURGICAL_BLOCK_REPLACE
   verificationDirective: Run npm test with regression cases for discarded forEach
     and map Promises; assert the caller waits for completion and observes a rejected
@@ -177,6 +191,23 @@ matcher:
               any:
               - kind: await_expression
               - kind: throw_statement
+              # Suppress only operations in the body of a local try with a handler.
+              # A catch or finally block can itself reject the callback promise.
+              not:
+                inside:
+                  kind: statement_block
+                  inside:
+                    field: body
+                    kind: try_statement
+                    has:
+                      field: handler
+                      kind: catch_clause
+                  stopBy:
+                    any:
+                    - kind: arrow_function
+                    - kind: function_expression
+                    - kind: function_declaration
+                    - kind: method_definition
               stopBy:
                 any:
                 - kind: arrow_function
@@ -196,10 +227,6 @@ matcher:
                   pattern: async function $FN($$$FN_PARAMS) { $$$FN_BODY }
                   stopBy: end
                 stopBy: end
-        - not:
-            has:
-              kind: catch_clause
-              stopBy: end
         stopBy:
           any:
           - kind: arrow_function
@@ -232,9 +259,8 @@ guardrails:
     expression statements; named callbacks, aliases, result-storage flows, and shadowed
     methods need separate verification.
   - The callback must contain an await or throw, or directly return a call to a same-file
-    async declaration; callbacks containing a catch clause are conservatively excluded,
-    including partially caught or still-rethrowing cases that need separate semantic
-    review.
+    async declaration. Exclude awaits and throws protected by a local try/catch.
+    Check whether a rethrow or later operation still escapes the callback.
   scope: SURGICAL_BLOCK_REPLACE
   verificationDirective: Run npm test with regression cases for discarded forEach
     and map Promises; assert the caller waits for completion and observes a rejected

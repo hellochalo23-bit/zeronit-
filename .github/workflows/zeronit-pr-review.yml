@@ -28,6 +28,13 @@ jobs:
           pip install pyyaml
           npm install -g @ast-grep/cli@0.51.0
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - name: Verify ownership and promise executors on Linux
+        if: ${{ hashFiles('tests/test_ownership_transport.py') != '' }}
+        run: python -B -m unittest tests.test_ownership_transport tests.test_promise_executors tests.test_provider_ownership tests.test_provider_input_lifetime tests.test_provider_directory_lifetime tests.test_async_helper_failures tests.test_read_chain_failures tests.test_child_spawn_failures tests.test_node_build_profile -v
+
       - name: Resolve ZeroNit Engine
         run: |
           if [ -f "zeronit.py" ]; then
@@ -48,7 +55,7 @@ jobs:
           python "$ZERONIT_ENGINE/zeronit.py" report . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --format json --out "${{ runner.temp }}/zeronit-report.json"
 
       - name: Post Sticky PR Summary & Inline Suggestions
-        if: always() && github.event.pull_request.number
+        if: success() && github.event.pull_request.number
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -58,7 +65,7 @@ jobs:
           python "$ZERONIT_ENGINE/zeronit.py" pr-post "${{ runner.temp }}/zeronit-report.json" --head-sha "$HEAD_SHA"
 
       - name: Upload SARIF to GitHub Code Scanning
-        if: always()
+        if: success()
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ runner.temp }}/zeronit.sarif.json

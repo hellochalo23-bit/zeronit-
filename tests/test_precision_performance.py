@@ -17,6 +17,63 @@ class PrecisionPerformance(unittest.TestCase):
     def setUpClass(cls):
         cls.scanner = ZeroNitScanner()
 
+    def test_frame_probe_failures_are_incomplete_and_keep_candidates(self):
+        from src.cli import frame_imports
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+            target = root / "Client.tsx"
+            target.write_text('import React from "react"; export function Client(){return window.location.href;}')
+            (root / "page.tsx").write_text(
+                'import dynamic from "next/dynamic"; const C=dynamic(()=>import("./Client"),{ssr:false});'
+            )
+            baseline = self.scanner.scan_paths([target])
+            self.assertTrue(baseline.clean, baseline.error_message)
+            self.assertEqual(baseline.rule_suppressed_findings, 1)
+
+            original = frame_imports.filter_client_only
+
+            def expired(matches, command, timeout, **kwargs):
+                return original(matches, command, 0, **kwargs)
+
+            def malformed(*args, stdout, **kwargs):
+                stdout.write(b'{"file":')
+                return subprocess.CompletedProcess(args, 0, None, b"")
+
+            for reason, fault in (
+                ("malformed", patch.object(frame_imports, "run_native", side_effect=malformed)),
+                ("empty", patch.object(frame_imports, "run_native",
+                                       return_value=subprocess.CompletedProcess([], 1, None, b""))),
+                ("deadline", patch.object(frame_imports, "filter_client_only", expired)),
+                ("timeout", patch.object(frame_imports, "run_native",
+                                         side_effect=subprocess.TimeoutExpired("ast-grep", 1))),
+                ("exit", patch.object(frame_imports, "run_native",
+                                      return_value=subprocess.CompletedProcess([], 2, None, b"failure"))),
+            ):
+                with self.subTest(reason=reason), fault:
+                    result = self.scanner.scan_paths([target])
+                    self.assertEqual(result.exit_code, 2)
+                    self.assertFalse(result.clean)
+                    self.assertIn("FRAME-3", result.error_message)
+                    self.assertIn(reason, result.error_message.lower())
+                    self.assertEqual(result.rule_suppressed_findings, 0)
+                    self.assertEqual([m.rule_id for m in result.matches], ["frame-3-ssr-window-guard-tsx"])
+
+    def test_failed_frame_index_cannot_suppress_later_candidates(self):
+        from src.cli.frame_imports import filter_client_only
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / ".git").mkdir()
+            matches = [{"ruleId": "frame-3-example", "file": str(root / name)} for name in ("a.ts", "b.ts")]
+            with patch("src.cli.frame_imports.ImportProof") as proof:
+                proof.return_value._index.side_effect = ValueError("unsupported syntax")
+                proof.return_value.client_only.return_value = True
+                self.assertEqual(filter_client_only(matches, [], 15), matches)
+                proof.return_value.client_only.assert_not_called()
+                proof.return_value._index.assert_called_once()
+
     def test_independent_review_regressions(self):
         import importlib.util
         from types import SimpleNamespace
@@ -164,7 +221,7 @@ class PrecisionPerformance(unittest.TestCase):
 
     def test_framework_route_importers_are_implicit(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);subprocess.run(['git','init','-q',directory],check=True,capture_output=True)
+            root=Path(directory).resolve();subprocess.run(['git','init','-q',directory],check=True,capture_output=True)
             (root/'package.json').write_text(json.dumps({'name':'route-fixture','dependencies':{'next':'14.2.0'}}))
             for relative,expected in [('pages/Client.tsx',False),('app/shop/page.tsx',False),('components/Client.tsx',True)]:
                 with self.subTest(relative=relative):
@@ -177,7 +234,7 @@ class PrecisionPerformance(unittest.TestCase):
 
     def test_all_importers_must_prove_client_only(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
+            root=Path(directory).resolve()
             subprocess.run(['git','init','-q',str(root)],check=True,capture_output=True)
             target=root/'Client.tsx'
             target.write_text('import React from "react"; export function Client(){return window.location.href;}')

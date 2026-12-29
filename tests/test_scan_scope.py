@@ -10,7 +10,7 @@ from src.cli.scanner import ZeroNitScanner
 class TestScanScope(unittest.TestCase):
     def test_backend_and_all_apply_the_same_policy_to_native_and_class_b(self):
         with TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             subprocess.run(["git", "init", "-q", root], check=True)
             for rel in ("src/live.ts", "src/live.spec.ts", "app/views/ui.ts", "tests/fixture.ts",
                         "src/private.ts", "src/keep.ts", "src/test_first.py", "src/.internal/probe.ts"):
@@ -38,7 +38,7 @@ class TestScanScope(unittest.TestCase):
 
     def test_all_scope_skips_yarn_archives_in_both_scan_stages(self):
         with TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             yarn = root / ".yarn/releases"
             yarn.mkdir(parents=True)
             source = "os.system(command);"
@@ -55,7 +55,7 @@ class TestScanScope(unittest.TestCase):
     def test_ignored_class_b_candidate_never_reaches_the_verifier(self):
         from unittest.mock import patch
         with TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             (root / "test_case.py").write_text("conn = pool.getconn()\n", encoding="utf-8")
             scanner = ZeroNitScanner(scope="backend")
             with patch("src.cli.scanner.analyze_file") as verify:
@@ -67,7 +67,7 @@ class TestScanScope(unittest.TestCase):
 
     def test_rule_policy_is_rule_specific_and_isolated_to_each_repository(self):
         with TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve()
             first, second = base / "first", base / "second"
             for root in (first, second):
                 root.mkdir()

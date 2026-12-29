@@ -1,0 +1,35 @@
+{
+  "controls": 12,
+  "fatal_originals": 3,
+  "repaired_failures": 3,
+  "success_controls": 6,
+  "source_entry_sha256": "36df03c094e5bfc04381be11e4104b5cb64adc5badde7af32d42fe060e3a1615",
+  "repaired_bundle_sha256": "f9ceed7f387258aa41fb8468bfa1c8972642d18f1bac38f5373ddf291244ee76",
+  "restored_original_bundle_sha256": "829521b67ed7be90c7d6d6098ff39f2241562d47e4ad7ccab13710924a56001d",
+  "application": "real built coreBundle/recorder UI and matching Chromium156.0.8078.4; no route/path/MIME doubles",
+  "test_observation": "Upstream PWTEST_UNDER_TEST/PWTEST_CLI_HEADLESS hooks and real CDP connection; uncaughtExceptionMonitor never intercepts fatal rejection",
+  "artifact_fault": "Generated recorder index.html moved aside and restored for each child; source unmodified for original cases",
+  "upstream_revision": "cfe490d941f992655948eee8fd4fd94e1c4234bf",
+  "node": "24.20.0",
+  "asset_sha256": "8338faa7d5856d725400a1c1aa37541bf45ad0e9ca0391b05d622118a47d5bc0",
+  "cli": {
+    "original": {
+      "exit": 1,
+      "ca4": 1,
+      "line": 101,
+      "skipped": 0,
+      "runtime_context": "playwright-cfe490d-recorder-node-build"
+    },
+    "repair": {
+      "exit": 0,
+      "matches": 0,
+      "skipped": 0
+    }
+  },
+  "limits": [
+    "Local generated-asset fault injection; no customer outage claim",
+    "Standard pinned build/unmodified dependencies; no universal bundler or interfile proof",
+    "Full upstream application build is local opt-in; hosted CI runs scanner/runtime/profile regressions",
+    "Historical longer scan cause remains unknown"
+  ]
+}

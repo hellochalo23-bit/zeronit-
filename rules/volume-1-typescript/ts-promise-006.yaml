@@ -12,7 +12,6 @@ markerTokens:
 matcher:
   rule:
     all:
-    all:
     - pattern: await Promise.all($ITEMS.map($$$ARGS))
     - not:
         has:

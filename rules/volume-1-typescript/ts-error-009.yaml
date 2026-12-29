@@ -12,7 +12,6 @@ markerTokens:
 matcher:
   rule:
     all:
-    all:
     - any:
       - pattern:
           context: try { $$$WORK } catch ($ERROR) {}

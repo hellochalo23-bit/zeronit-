@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -105,7 +106,9 @@ class TestCodeRabbitParityFeatures(unittest.TestCase):
         self.assertEqual(uri, "src/db/query.ts")
 
     def test_clean_markdown_report_stays_concise_and_cringe_free(self):
-        md = format_markdown_report({"deep_review": True, "scan": {"clean": True, "matches": []}, "semantic_reviews": []})
+        md = format_markdown_report({"deep_review": True, "scan": {"clean": True, "matches": []}, "semantic_reviews": [{"semantic": {
+            "verified_outage": False, "verdict": "FALSE_POSITIVE", "findings": [],
+        }}]})
         self.assertIn("ZeroNit Review — Clean", md)
         self.assertIn("0 verified outage defects", md)
 
@@ -139,7 +142,7 @@ class TestCodeRabbitParityFeatures(unittest.TestCase):
             deep_ts = ("if (x) {\n" * 300) + "  let y = 1;\n" + ("}\n" * 300)
             (root / "deep.ts").write_text(deep_ts, encoding="utf-8")
             proc = subprocess.run(
-                ["E:\\Website\\Python\\python.exe", "zeronit.py", "scan", str(root), "--scope", "all", "--json"],
+                [sys.executable, "zeronit.py", "scan", str(root), "--scope", "all", "--json"],
                 cwd=Path(__file__).resolve().parent.parent,
                 capture_output=True,
                 text=True,

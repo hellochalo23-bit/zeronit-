@@ -34,10 +34,10 @@ class Domain4(unittest.TestCase):
                 actual=subprocess.check_output([*prefix,'config','--get',key],cwd=root,env=env,text=True).strip()
                 self.assertEqual(actual,value)
 
-    def test_five_families_schema_and_live_admission(self):
+    def test_six_families_schema_and_live_admission(self):
         from src.cli.compiler import load_catalog
-        docs=documents();self.assertEqual(len(docs),13)
-        self.assertEqual({d['id'].split('-')[1] for d in docs},{'1','2','3','4','5'})
+        docs=documents();self.assertEqual(len(docs),14)
+        self.assertEqual({d['id'].split('-')[1] for d in docs},{'1','2','3','4','5','6'})
         schema=json.loads((ROOT/'schemas/rule.schema.json').read_text())
         for d in docs:
             with self.subTest(rule=d['id']):
@@ -48,6 +48,7 @@ class Domain4(unittest.TestCase):
     def test_every_variant_has_stock_cli_broken_and_clean_exit(self):
         env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8')
         with tempfile.TemporaryDirectory(prefix='zn-d4-') as directory:
+            (Path(directory)/'package.json').write_text('{"private":true,"type":"module"}',encoding='utf8')
             for d in documents():
                 extension={'python':'.py','typescript':'.ts','javascript':'.js'}[d['language']]
                 for state,expected in [('broken',1),('clean',0)]:

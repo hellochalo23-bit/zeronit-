@@ -251,7 +251,9 @@ matcher:
                       - kind: method_definition
                       field: body
                   - has:
-                      pattern: const [$FLAG, $SET] = useState(false);
+                      any:
+                      - pattern: const [$FLAG, $SET] = useState(false);
+                      - pattern: const [$FLAG, $SET] = useState<$TYPE>(false);
                   - not:
                       has:
                         all: &id011
@@ -393,7 +395,9 @@ matcher:
                                 stopBy: end
                         - not:
                             inside:
-                              pattern: const [$FLAG, $SET] = useState(false);
+                              any:
+                              - pattern: const [$FLAG, $SET] = useState(false);
+                              - pattern: const [$FLAG, $SET] = useState<$TYPE>(false);
                         stopBy: end
                   - not:
                       has:
@@ -520,7 +524,9 @@ matcher:
                       any: *id009
                       field: body
                   - has:
-                      pattern: const [$FLAG, $SET] = useState(false);
+                      any:
+                      - pattern: const [$FLAG, $SET] = useState(false);
+                      - pattern: const [$FLAG, $SET] = useState<$TYPE>(false);
                   - not:
                       has:
                         all: *id011
@@ -573,7 +579,9 @@ matcher:
                                 stopBy: end
                         - not:
                             inside:
-                              pattern: const [$FLAG, $SET] = useState(false);
+                              any:
+                              - pattern: const [$FLAG, $SET] = useState(false);
+                              - pattern: const [$FLAG, $SET] = useState<$TYPE>(false);
                         stopBy: end
                   - not:
                       has:
@@ -699,7 +707,9 @@ matcher:
                       any: *id009
                       field: body
                   - has:
-                      pattern: const [$FLAG, $SET] = React.useState(false);
+                      any:
+                      - pattern: const [$FLAG, $SET] = React.useState(false);
+                      - pattern: const [$FLAG, $SET] = React.useState<$TYPE>(false);
                   - not:
                       has:
                         all: *id011
@@ -752,7 +762,9 @@ matcher:
                                 stopBy: end
                         - not:
                             inside:
-                              pattern: const [$FLAG, $SET] = React.useState(false);
+                              any:
+                              - pattern: const [$FLAG, $SET] = React.useState(false);
+                              - pattern: const [$FLAG, $SET] = React.useState<$TYPE>(false);
                         stopBy: end
                   - not:
                       has:
@@ -872,7 +884,9 @@ matcher:
                       any: *id009
                       field: body
                   - has:
-                      pattern: const [$FLAG, $SET] = React.useState(false);
+                      any:
+                      - pattern: const [$FLAG, $SET] = React.useState(false);
+                      - pattern: const [$FLAG, $SET] = React.useState<$TYPE>(false);
                   - not:
                       has:
                         all: *id011
@@ -925,7 +939,9 @@ matcher:
                                 stopBy: end
                         - not:
                             inside:
-                              pattern: const [$FLAG, $SET] = React.useState(false);
+                              any:
+                              - pattern: const [$FLAG, $SET] = React.useState(false);
+                              - pattern: const [$FLAG, $SET] = React.useState<$TYPE>(false);
                         stopBy: end
                   - not:
                       has:
@@ -1322,7 +1338,9 @@ matcher:
                       - kind: method_definition
                       field: body
                   - has:
-                      pattern: const [$FLAG, $SET] = useState(false);
+                      any:
+                      - pattern: const [$FLAG, $SET] = useState(false);
+                      - pattern: const [$FLAG, $SET] = useState<$TYPE>(false);
                   - not:
                       has:
                         all: &id011
@@ -1464,7 +1482,9 @@ matcher:
                                 stopBy: end
                         - not:
                             inside:
-                              pattern: const [$FLAG, $SET] = useState(false);
+                              any:
+                              - pattern: const [$FLAG, $SET] = useState(false);
+                              - pattern: const [$FLAG, $SET] = useState<$TYPE>(false);
                         stopBy: end
                   - not:
                       has:
@@ -1591,7 +1611,9 @@ matcher:
                       any: *id009
                       field: body
                   - has:
-                      pattern: const [$FLAG, $SET] = useState(false);
+                      any:
+                      - pattern: const [$FLAG, $SET] = useState(false);
+                      - pattern: const [$FLAG, $SET] = useState<$TYPE>(false);
                   - not:
                       has:
                         all: *id011
@@ -1644,7 +1666,9 @@ matcher:
                                 stopBy: end
                         - not:
                             inside:
-                              pattern: const [$FLAG, $SET] = useState(false);
+                              any:
+                              - pattern: const [$FLAG, $SET] = useState(false);
+                              - pattern: const [$FLAG, $SET] = useState<$TYPE>(false);
                         stopBy: end
                   - not:
                       has:
@@ -1770,7 +1794,9 @@ matcher:
                       any: *id009
                       field: body
                   - has:
-                      pattern: const [$FLAG, $SET] = React.useState(false);
+                      any:
+                      - pattern: const [$FLAG, $SET] = React.useState(false);
+                      - pattern: const [$FLAG, $SET] = React.useState<$TYPE>(false);
                   - not:
                       has:
                         all: *id011
@@ -1823,7 +1849,9 @@ matcher:
                                 stopBy: end
                         - not:
                             inside:
-                              pattern: const [$FLAG, $SET] = React.useState(false);
+                              any:
+                              - pattern: const [$FLAG, $SET] = React.useState(false);
+                              - pattern: const [$FLAG, $SET] = React.useState<$TYPE>(false);
                         stopBy: end
                   - not:
                       has:
@@ -1943,7 +1971,9 @@ matcher:
                       any: *id009
                       field: body
                   - has:
-                      pattern: const [$FLAG, $SET] = React.useState(false);
+                      any:
+                      - pattern: const [$FLAG, $SET] = React.useState(false);
+                      - pattern: const [$FLAG, $SET] = React.useState<$TYPE>(false);
                   - not:
                       has:
                         all: *id011
@@ -1996,7 +2026,9 @@ matcher:
                                 stopBy: end
                         - not:
                             inside:
-                              pattern: const [$FLAG, $SET] = React.useState(false);
+                              any:
+                              - pattern: const [$FLAG, $SET] = React.useState(false);
+                              - pattern: const [$FLAG, $SET] = React.useState<$TYPE>(false);
                         stopBy: end
                   - not:
                       has:

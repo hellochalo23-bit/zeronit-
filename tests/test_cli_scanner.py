@@ -9,6 +9,7 @@ Includes comprehensive regression tests for Hermes adversarial audit findings.
 import copy
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,9 +34,9 @@ class TestZeroNitCLIScanner(unittest.TestCase):
         cls.scanner = ZeroNitScanner(force_compile=True)
         cls.catalog = cls.scanner.catalog
 
-    def test_catalog_loaded_all_58_certified_rules(self):
+    def test_catalog_loaded_all_59_certified_rules(self):
         """All four language catalogs must be available without archived rules."""
-        self.assertEqual(len(load_catalog(include_learned=False)), 58)
+        self.assertEqual(len(load_catalog(include_learned=False)), 59)
         self.assertTrue(load_catalog(include_learned=False).keys() <= self.catalog.keys())
         self.assertEqual(sum(r.startswith('frame-') for r in self.catalog), 14)
         self.assertTrue({'leak-2-unclosed-stream-descriptor-typescript', 'leak-2-unclosed-stream-descriptor-python', 'leak-3-event-listener-leak-typescript', 'leak-3-event-listener-leak-python', 'leak-4-stream-backpressure-typescript', 'leak-4-stream-backpressure-python', 'leak-5-unbounded-cache-typescript', 'leak-5-unbounded-cache-python'} <= self.catalog.keys())
@@ -296,6 +297,7 @@ class TestZeroNitCLIScanner(unittest.TestCase):
     def test_catalog_requires_known_or_explicit_rule_subdirectories(self):
         """Only explicit catalog roots bypass the production allowlist."""
         with tempfile.TemporaryDirectory() as td:
+            shutil.copytree(ROOT / "rules", Path(td) / "rules")
             rules_dir = Path(td) / "rules" / "new-domain"
             rules_dir.mkdir(parents=True)
             (rules_dir / "example.yaml").write_text("id: discovered-rule\nlanguage: ruby\n", encoding="utf-8")
@@ -486,12 +488,14 @@ async function withdrawSafe(req, res) {
             res_root.stdout = str(root)
             
             # 2nd call: status porcelain-v1 -z
-            res_status = MagicMock()
-            res_status.returncode = 0
-            res_status.stdout = b"UU src/conflicted_file.ts\0"
-            
-            mock_run.side_effect = [res_root, res_status]
-            
+            def git_response(command, **kwargs):
+                if "status" not in command:
+                    return res_root
+                kwargs["stdout"].write(b"UU src/conflicted_file.ts\0")
+                return subprocess.CompletedProcess(command, 0)
+
+            mock_run.side_effect = git_response
+
             res = self.scanner.scan_diff(root)
             self.assertTrue(res.has_error)
             self.assertEqual(res.exit_code, 2)

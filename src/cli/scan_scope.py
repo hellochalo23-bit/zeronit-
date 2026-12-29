@@ -59,6 +59,22 @@ def bounded_git_command():
             '-c', 'core.fscache=false']
 
 
+def read_git_output(args, root, *, timeout=15, env=None):
+    """Keep Git's native peak separate from pipe threads and Python output buffers."""
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        try:
+            result = subprocess.run([*bounded_git_command(), *args], cwd=root, env=env,
+                                    stdout=output, stderr=errors, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise OSError(f"Git command timed out after {timeout}s") from exc
+        if result.returncode:
+            errors.seek(0)
+            detail = errors.read(512).decode("utf8", "replace").strip()
+            raise OSError(f"Git command failed ({result.returncode}): {detail}")
+        output.seek(0)
+        return output.read()
+
+
 def _policy_matches_revision(root: Path, config: Path, revision: str) -> bool:
     # This optional gate lets a policy apply only to the reviewed source tree.
     # Avoid inheriting Git worktree overrides from hooks or parent processes.
@@ -69,13 +85,12 @@ def _policy_matches_revision(root: Path, config: Path, revision: str) -> bool:
                           capture_output=True, check=True, timeout=10).stdout.strip()
     if head != revision.encode("ascii"):
         return False
-    status = subprocess.run([*bounded_git_command(), "status", "--porcelain=v1", "-z", "--untracked-files=all",
-                             "--ignore-submodules=none"], cwd=root, env=env,
-                            capture_output=True, check=True, timeout=10).stdout
+    status = read_git_output(["status", "--porcelain=v1", "-z", "--untracked-files=all",
+                            "--ignore-submodules=none"], root, env=env, timeout=10)
     return status in (b"", b"?? " + os.fsencode(config.name) + b"\0")
 
 
-def load_rule_ignores(root: Path) -> dict[str, list[str]]:
+def load_rule_ignores(root: Path, *, reviewed_revision=None) -> dict[str, list[str]]:
     """Read rule IDs or hyphen-delimited rule families and POSIX path globs."""
     check_policies(root)
     for name in (".zeronit.yaml", ".zeronit.yml"):
@@ -104,6 +119,8 @@ def load_rule_ignores(root: Path) -> dict[str, list[str]]:
                 if (not isinstance(revision, str) or len(revision) not in (40, 64)
                         or any(char not in "0123456789abcdef" for char in revision)):
                     raise ValueError("ignore_rules_revision must be a full lowercase Git commit ID")
+                if reviewed_revision is not None and reviewed_revision != revision:
+                    return {}
                 if not _policy_matches_revision(root, config, revision):
                     LOGGER.warning("Rule policy inactive for %s because the reviewed checkout changed", config)
                     return {}
@@ -114,6 +131,14 @@ def load_rule_ignores(root: Path) -> dict[str, list[str]]:
             LOGGER.warning("Could not load rule policy %s: %s", config, error)
             return {}
     return {}
+
+
+def rule_ignored(rule, relative, policy):
+    return any(
+        (rule == key or rule.startswith(key + "-"))
+        and any(fnmatchcase(relative, glob) for glob in globs)
+        for key, globs in policy.items()
+    )
 
 
 def filter_rule_ignores(matches: list[dict], *, policy_snapshot=None) -> list[dict]:
@@ -138,14 +163,16 @@ def filter_rule_ignores(matches: list[dict], *, policy_snapshot=None) -> list[di
             if root not in policies:
                 policies[root] = load_rule_ignores(root)
             relative = path.relative_to(root).as_posix()
-            if any(
-                (rule == key or rule.startswith(key + "-"))
-                and any(fnmatchcase(relative, glob) for glob in globs)
-                for key, globs in policies[root].items()
-            ):
+            if rule_ignored(rule, relative, policies[root]):
                 continue
         visible.append(match)
     return visible
+
+
+def read_inventory(repo):
+    check_git_tree(repo)
+    return read_git_output(["--literal-pathspecs", "ls-files", "--cached", "--others",
+                          "--exclude-standard", "-z", "--", "."], repo)
 
 
 def supported_files(target: Path, repo: Path | None, extensions, *, inventory=None):
@@ -155,12 +182,7 @@ def supported_files(target: Path, repo: Path | None, extensions, *, inventory=No
     if repo is not None:
         output = inventory.get(repo) if inventory is not None else None
         if output is None:
-            check_git_tree(repo)
-            output = subprocess.run(
-            [*bounded_git_command(), "--literal-pathspecs", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
-             '.'],
-            cwd=repo, capture_output=True, check=True, timeout=15,
-            ).stdout
+            output = read_inventory(repo)
             if inventory is not None:
                 inventory[repo] = output
         if not extensions:
@@ -190,7 +212,7 @@ def ignored_files(files: list[Path], root: Path, ignore: Path) -> set[Path]:
         work = Path(tmp)
         excludes = work / "empty-excludes"
         excludes.touch()
-        git = ["git", "-c", f"core.excludesFile={excludes}", "-c", "init.templateDir="]
+        git = [*bounded_git_command(), "-c", f"core.excludesFile={excludes}", "-c", "init.templateDir="]
         git_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
         git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         subprocess.run([*git, "init", "-q"], cwd=work, env=git_env, capture_output=True, check=True, timeout=15)

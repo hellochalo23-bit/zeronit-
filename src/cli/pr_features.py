@@ -11,6 +11,10 @@ from typing import Any
 import yaml
 
 from .filesystem_boundary import BoundaryError, check_policies
+from .review_state import (
+    collect_semantic_findings as _collect_semantic_findings,
+    review_summary,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -222,19 +226,6 @@ def scan_diff_secrets(
     return findings
 
 
-def _collect_semantic_findings(review_result: dict[str, Any]) -> list[dict[str, Any]]:
-    collected: list[dict[str, Any]] = []
-    for rev in review_result.get("semantic_reviews") or []:
-        sem = rev.get("semantic") or {}
-        founder_risk = (sem.get("founder_view") or {}).get("one_sentence_risk", "")
-        for finding in sem.get("findings") or []:
-            item = dict(finding)
-            if founder_risk and "founder_risk" not in item:
-                item["founder_risk"] = founder_risk
-            collected.append(item)
-    return collected
-
-
 def format_markdown_report(
     review_result: dict[str, Any],
     *,
@@ -246,25 +237,38 @@ def format_markdown_report(
     ast_matches = (review_result.get("scan") or {}).get("matches") or []
 
     # Show AST findings standalone only if semantic_reviews did not run (scan-only report)
-    has_semantic = bool(review_result.get("deep_review") or review_result.get("semantic_reviews"))
+    summary = review_summary(review_result)
+    has_semantic = summary["mode"] != "scan"
     total_issues = len(semantic_findings) + len(secrets_list) + (0 if has_semantic else len(ast_matches))
-
-    if total_issues == 0:
-        return (
-            "## ZeroNit Review — Clean\n\n"
-            "0 verified outage defects or credential leaks detected across the reviewed target.\n"
-        )
-
+    receipt = [
+        f"**Review status**: {summary['status']}; scope: `{summary['scope']}`.",
+        f"AST leads: {len(ast_matches)}; model-confirmed findings: {len(semantic_findings)}.",
+    ]
+    if summary["mode"] == "candidate":
+        receipt.append(f"Rejected: {summary['rejected_candidates']}; policy-only: {summary['policy_candidates']}; unreviewed: {summary['unreviewed_candidates']}.")
+    if summary["reviewed_commit"]:
+        receipt.append(f"Reviewed commit: `{summary['reviewed_commit']}`.")
+    if has_semantic:
+        receipt.append("Model findings are source assessments; runtime outages were not independently executed by this review.")
+    receipt.extend(f"- {reason}" for reason in summary["reasons"])
+    receipt.append("Completion applies to this scope; it does not prove the project contains no defects.")
+    headline = ("## ZeroNit Review — Incomplete" if summary["status"] == "incomplete" else
+                "## ZeroNit Review — Clean" if total_issues == 0 else
+                "## ZeroNit Outage & Security Review")
     lines: list[str] = [
-        "## ZeroNit Outage & Security Review",
+        headline,
+        "",
+        *receipt,
         "",
         f"**Detected Issues**: {total_issues} "
         f"(Semantic/Verified: {len(semantic_findings)}, Exposed Secrets: {len(secrets_list)}, "
         f"Static AST Leads: {len(ast_matches)})",
         "",
-        "| # | Location | Severity / Category | Summary |",
-        "|---:|---|---|---|",
     ]
+    if total_issues:
+        lines.extend(["| # | Location | Severity / Category | Summary |", "|---:|---|---|---|"])
+    elif summary["status"] == "complete":
+        lines.append("0 verified outage defects or credential leaks detected within this scope.")
 
     idx = 0
     for sec in secrets_list:
@@ -275,8 +279,8 @@ def format_markdown_report(
         )
     for sem in semantic_findings:
         idx += 1
-        summary = str(sem.get("founder_risk") or sem.get("description") or "").replace("|", "\\|")[:140]
-        lines.append(f"| {idx} | `{sem.get('file')}:{sem.get('line')}` | `VERIFIED OUTAGE` | {summary} |")
+        finding_summary = str(sem.get("founder_risk") or sem.get("description") or "").replace("|", "\\|")[:140]
+        lines.append(f"| {idx} | `{sem.get('file')}:{sem.get('line')}` | `MODEL-CONFIRMED DEFECT` | {finding_summary} |")
     if not has_semantic:
         for ast_m in ast_matches:
             idx += 1
@@ -292,7 +296,7 @@ def format_markdown_report(
             lines.append(f"- **`{sec['file']}:{sec['line']}`** (`{sec['ruleId']}`): {sec['description']} — preview `{sec['masked_preview']}`")
 
     if semantic_findings:
-        lines.extend(["", "### Verified Defects & Committable Fixes", ""])
+        lines.extend(["", "### Model-Confirmed Defects & Committable Fixes", ""])
         for num, sem in enumerate(semantic_findings, start=1):
             lines.append(f"#### {num}. `{sem.get('file')}:{sem.get('line')}`")
             if sem.get("founder_risk"):
@@ -320,7 +324,7 @@ def format_markdown_report(
         for rej in rejected:
             lines.append(f"- Rejected candidate #{rej.get('index')}: {rej.get('reason')}")
         if not rejected:
-            lines.append("- All Stage-1 candidates verified against source lines and guards.")
+            lines.append("- No Stage-2 rejections recorded.")
         lines.extend(["", "</details>"])
 
     return "\n".join(lines).rstrip() + "\n"
@@ -365,7 +369,7 @@ def format_sarif_report(
     semantic_findings = _collect_semantic_findings(review_result)
     for sem in semantic_findings:
         rid = "zeronit-verified-outage"
-        register_rule(rid, "ZeroNit Verified Outage / Security Defect", "error")
+        register_rule(rid, "ZeroNit Model-Confirmed Source Defect", "error")
         msg = sem.get("description") or sem.get("causal_why") or "Verified outage defect"
         results.append({
             "ruleId": rid,
@@ -379,7 +383,8 @@ def format_sarif_report(
             }],
         })
 
-    has_semantic = bool(review_result.get("deep_review") or review_result.get("semantic_reviews"))
+    summary = review_summary(review_result)
+    has_semantic = summary["mode"] != "scan"
     if not has_semantic:
         for ast_m in (review_result.get("scan") or {}).get("matches") or []:
             rid = str(ast_m.get("ruleId") or "zeronit-ast-rule")
@@ -413,5 +418,13 @@ def format_sarif_report(
                 }
             },
             "results": results,
+            "properties": {"review_summary": summary},
+            "invocations": [{
+                "executionSuccessful": summary["status"] == "complete",
+                "toolExecutionNotifications": [
+                    {"level": "error", "message": {"text": reason}}
+                    for reason in summary["reasons"]
+                ],
+            }],
         }],
     }

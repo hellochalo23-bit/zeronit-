@@ -46,3 +46,7 @@ pip install --no-deps --no-build-isolation -e .
   ```
 
 Exposes 4 MCP tools over JSON-RPC stdio: `zeronit_scan`, `zeronit_report`, `zeronit_review`, and `zeronit_heal`.
+
+Verified Node outage coverage includes [discarded read chains](docs/read-chain-failures.md)
+and [unowned child-process startup errors](docs/child-spawn-failures.md), with
+paired application failure/repair evidence and bounded provider checks.
