@@ -1,0 +1,25 @@
+# Python `os.path.commonprefix` path-containment bypass (`learned-path-traversal-python`)
+
+`pypa/pip` [PR #13777](https://github.com/pypa/pip/pull/13777) (CVE-2026-1703) and `encode/starlette` [GHSA-v5gw-mw7f-84px](https://github.com/encode/starlette/commit/1797de464124b090f10cf570441e8292936d63e3) (CVE-2023-29159) repair a path-traversal bypass where directory containment checks use `os.path.commonprefix` instead of `os.path.commonpath`. Because `commonprefix` compares characters rather than path segments, a sibling path sharing the base directory prefix (such as `/base_sibling/file` against `/base`) passes the equality check and escapes the target directory. This extends existing `learned-path-traversal-python`; the catalog remains 79 rules.
+
+The native rule emits candidates for `$CP_MOD.commonprefix($CP_ITEMS)`, `$CP_MOD.commonprefix(m=$CP_ITEMS)`, `commonprefix($CP_ITEMS)`, and `commonprefix(m=$CP_ITEMS)`. The production scanner verifies an exact 2-element list or tuple containment comparison (positional or `m=` keyword argument, `==` or `!=` against one of the two `Name` or string-literal elements, either directly or through a single non-reassigned local variable in the same scope) with genuine stdlib `os.path`, `posixpath`, or `ntpath` import attribution and verified path provenance (`abspath`, `realpath`, `normpath`, `os.path.join` with non-trailing-sep provenance, inline `str(Path(...).resolve())` or `os.fspath(Path(...).resolve())`, or an absolute non-root path literal).
+
+Separator-terminated bases (`base + os.sep`, `base + os.path.sep`, `os.path.join(base, "")`, `os.path.join(base, sub + os.sep)`, `if not base.endswith(os.sep): base += os.sep`, early-exit `if not base.endswith(os.sep): return/raise`, trailing-slash literals, and `os.path.normcase` over separator-terminated paths), `os.path.commonpath`, non-containment `commonprefix` calls, generic non-path string prefix checks (including non-absolute literals like `"text/plain"`), locally defined `commonprefix` functions/classes/methods, and bases overwritten by unknown helpers or loop back-edges stay quiet. Unknown external imports, enclosing lexical shadowing, visible module-wide attribute writes to `os.path` or `commonprefix`, wildcard imports, dynamic `eval`/`exec`/`globals`/`locals`/`setattr`, rebound result variables, base reassignment between call and comparison, and source changes during verification fail explicitly as incomplete while preserving independent findings (including same-line `open`/`send_file`/`Path` sinks).
+
+Assumptions and limits: ordinary unmodified Python 3 standard-library import resolution. This is bounded same-scope syntax and provider proof, not general interprocedural taint, attribute-operand (`self.base`), multi-step `Path` alias, `try`/`with` post-block assignment, monkey-patch, or dynamic-dispatch analysis. Existing `open`/`send_file`/`Path` path-traversal coverage is unchanged. Native-only matching emits raw candidates; use the normal scanner for verified results. Manual guidance directs migration to `os.path.commonpath` or `Path.is_relative_to` while preserving symlink, cross-drive `ValueError`, and error-type contracts.
+
+## Evidence and repeatable application replay
+
+Exact `pypa/pip` [parent](https://github.com/pypa/pip/tree/f5315ad96808c106a5c73936cebd335082be406e) and [repair](https://github.com/pypa/pip/tree/8e227a9be4faa9594e05d02ca05a413a2a4e7735) ran unchanged under stock Python 3.12.10 with no shims, mocks, source edits, or network requests. Public `unzip_file` extracted 3/3 sibling-directory escapes and 3/3 sibling-file escapes outside the target directory on parent; repair blocked all 6 with `InstallationError`. Parent-traversal (`../outside.txt`) and normal nested/flattened extraction controls passed 9/9 per revision. Baseline CLI missed both unmodified `pip` (`unpacking.py`) and `Starlette` (`staticfiles.py`) parents (`complete clean 0`); candidate reports `pip` original 1 at line 86 / repair `complete clean 0`, and `Starlette` original 1 at line 172 / repair `complete clean 0`.
+
+Obtain the exact official `pypa/pip` source archives separately, then run:
+
+```powershell
+python scripts/verify_pip_commonprefix_application.py --parent PARENT_SOURCE_ROOT --repair REPAIR_SOURCE_ROOT --out paired-runtime.json
+```
+
+The script verifies all `src/pip/**/*.py` SHA-256 fingerprints before replay, after replay, and after scanning, asserts all 30 controls, and checks full-file CLI results on `src/pip/_internal/utils/unpacking.py` for both revisions. It downloads/installs nothing and does not modify application source. Ordinary CI uses extracted-source fixtures and adversarial controls without downloading external repositories.
+
+Provenance: `pip` and `Starlette` function fixtures and repairs are directly adapted under their upstream MIT and BSD-3-Clause licenses; cited advisories and commits are synthesized primary-source research; the Python AST containment verifier, regression controls, and offline replay harness are new code.
+
+[Application evidence summary](evidence/pip-commonprefix-application.json) records exact package fingerprints and bounded results.

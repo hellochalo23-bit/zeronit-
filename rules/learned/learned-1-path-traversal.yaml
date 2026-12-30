@@ -1470,9 +1470,14 @@ markerTokens:
 - open
 - send_file
 - Path
+- commonprefix
 matcher:
   rule:
     any:
+    - pattern: "$CP_MOD.commonprefix($CP_ITEMS)"
+    - pattern: "$CP_MOD.commonprefix(m=$CP_ITEMS)"
+    - pattern: "commonprefix($CP_ITEMS)"
+    - pattern: "commonprefix(m=$CP_ITEMS)"
     - all:
       - any:
         - pattern: open($TARGET)
@@ -1637,5 +1642,5 @@ prescribedFix:
 guardrails:
   prohibitedModifications:
   - Do not weaken existing authentication or authorization checks around file endpoints.
-  scope: Matches request-derived filesystem reads lacking per-input basename/secure_filename sanitization or target-bound resolve/realpath/abspath containment.
-  verificationDirective: Verify traversal payloads like '../../etc/passwd' raise ValueError or HTTP 403.
+  scope: Matches request-derived filesystem reads lacking per-input basename/secure_filename sanitization or target-bound resolve/realpath/abspath containment, and native os.path.commonprefix candidates verified by the scanner's Python path-containment proof. Unknown providers or dynamic environments are incomplete; separator-terminated bases and non-path string prefixes stay quiet.
+  verificationDirective: Verify traversal payloads like '../../etc/passwd' and sibling-prefix escapes (e.g., '../target_sibling/file') are blocked.

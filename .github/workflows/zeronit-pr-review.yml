@@ -33,7 +33,7 @@ jobs:
           node-version: '24.20.0'
       - name: Verify ownership and promise executors on Linux
         if: ${{ hashFiles('tests/test_ownership_transport.py') != '' }}
-        run: python -B -m unittest tests.test_ownership_transport tests.test_promise_executors tests.test_provider_ownership tests.test_provider_input_lifetime tests.test_provider_directory_lifetime tests.test_async_helper_failures tests.test_read_chain_failures tests.test_child_spawn_failures tests.test_mapping_mutations tests.test_node_build_profile -v
+        run: python -B -m unittest tests.test_ownership_transport tests.test_promise_executors tests.test_provider_ownership tests.test_provider_input_lifetime tests.test_provider_directory_lifetime tests.test_async_helper_failures tests.test_read_chain_failures tests.test_child_spawn_failures tests.test_mapping_mutations tests.test_path_containment tests.test_node_build_profile -v
 
       - name: Resolve ZeroNit Engine
         run: |

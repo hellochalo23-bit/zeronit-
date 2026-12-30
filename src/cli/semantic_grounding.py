@@ -34,7 +34,8 @@ MAX_BARREL_DEPTH = 3
 MAX_LOCAL_HOPS = 3
 
 PYTHON_STDLIB_MODULES = frozenset({
-    'sqlite3', 'urllib', 'urllib.request', 'subprocess', 'os', 'pty',
+    'sqlite3', 'urllib', 'urllib.request', 'subprocess', 'os', 'os.path',
+    'posixpath', 'ntpath', 'pty',
     'io', 'builtins', 're', 'json', 'math', 'datetime', 'pathlib',
     'logging', 'collections', 'itertools', 'functools', 'typing',
     'hashlib', 'hmac', 'secrets', 'base64', 'csv', 'xml', 'html',
@@ -141,13 +142,15 @@ SINK_EXPECTATIONS: dict[str, SinkExpectation] = {
         category='PATH_TRAVERSAL',
         expected_modules=frozenset({
             'fs', 'fs/promises', 'express', 'fastify',
-            'builtins', 'io', 'os', 'pathlib', 'flask', 'werkzeug', 'starlette', 'fastapi',
+            'builtins', 'io', 'os', 'os.path', 'posixpath', 'ntpath', 'pathlib',
+            'flask', 'werkzeug', 'starlette', 'fastapi',
         }),
         expected_types=frozenset({'response'}),
         expected_globals=frozenset({'open', 'send_file'}),
         preferred_methods=frozenset({
             'readFile', 'readFileSync', 'writeFile', 'writeFileSync', 'sendFile',
             'open', 'send_file', 'read_text', 'read_bytes', 'write_text', 'write_bytes',
+            'commonprefix',
         }),
     ),
 }

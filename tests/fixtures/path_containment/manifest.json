@@ -1,0 +1,35 @@
+{
+  "pip": {
+    "repository": "https://github.com/pypa/pip",
+    "pull_request": "https://github.com/pypa/pip/pull/13777",
+    "advisory": "CVE-2026-1703",
+    "source_path": "src/pip/_internal/utils/unpacking.py",
+    "parent": {
+      "revision": "f5315ad96808c106a5c73936cebd335082be406e",
+      "package_sha256": "37819242bb179e3ac17263273da10802cb62fa586e2d2c20c823fc9d6c9b8ca3",
+      "source_sha256": "69bd4a727896411f8af18cb208bd1bfc988f51587bbce3e62d02b961318d68ba",
+      "fixture_sha256": "445b41f196596d901820ad6f7ae1a0ab8d8b89c0ada167d658d5ba7f15e3cb85"
+    },
+    "repair": {
+      "revision": "8e227a9be4faa9594e05d02ca05a413a2a4e7735",
+      "package_sha256": "20bf890638fadc09a552feea51d9984305d64a1fcb87d9a7003f177780a2676a",
+      "source_sha256": "e21360e9da873a7fcacc60b3482efa9c2846f7b77f523b45f409cb4a87faef6a",
+      "fixture_sha256": "5642d1d66745023cd5f37f2618268e2f44b2192686c44561b7221b99160e64a7"
+    }
+  },
+  "starlette": {
+    "repository": "https://github.com/encode/starlette",
+    "advisory": "CVE-2023-29159 (GHSA-v5gw-mw7f-84px)",
+    "source_path": "starlette/staticfiles.py",
+    "parent": {
+      "revision": "24c1fac62a80bb153c6548145334fc643991e35a",
+      "source_sha256": "8c59da75accc2f80f437847dec9aab5a3adf40d0221322a9a69d9a4aa37377ff",
+      "fixture_sha256": "471e0eaf4f3df76f0d671767606542709b64e0d11d59ea0b4619caea065eada6"
+    },
+    "repair": {
+      "revision": "1797de464124b090f10cf570441e8292936d63e3",
+      "source_sha256": "388a4936861b10fb97ac3fd50ead04616fd0beb2ad3df1694b9f0be52e76fe9f",
+      "fixture_sha256": "a26ae593d0b22f5e9cf2868e90bfc8ae684ab6d4d29c32decd52a38df62e5435"
+    }
+  }
+}

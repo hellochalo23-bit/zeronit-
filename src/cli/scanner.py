@@ -772,8 +772,19 @@ class ZeroNitScanner:
         for match in all_raw_matches:
             file_key = str(match.get("file", "")).replace("\\", "/").lower()
             range_info = match.get("range", {})
-            span = (file_key, range_info.get("start", {}).get("line", 0),
-                    range_info.get("end", {}).get("line", 0), match.get("ruleId", ""))
+            rule_id = match.get("ruleId", "")
+            if rule_id == 'learned-path-traversal-python':
+                span = (
+                    file_key,
+                    range_info.get("start", {}).get("line", 0),
+                    range_info.get("start", {}).get("column", 0),
+                    range_info.get("end", {}).get("line", 0),
+                    range_info.get("end", {}).get("column", 0),
+                    rule_id,
+                )
+            else:
+                span = (file_key, range_info.get("start", {}).get("line", 0),
+                        range_info.get("end", {}).get("line", 0), rule_id)
             if span in seen_spans:
                 continue
             seen_spans.add(span)
@@ -790,6 +801,17 @@ class ZeroNitScanner:
                     match_spool.seek(item['_spool_offset'])
                     visible_matches[index] = json.loads(match_spool.readline())
             visible_matches, mapping_errors = filter_candidates(visible_matches, self._native_timeout())
+        containment_errors = []
+        containment_dropped = 0
+        if any(m.get('ruleId') == 'learned-path-traversal-python' for m in visible_matches):
+            from .path_containment import filter_candidates as filter_containment
+            for index, item in enumerate(visible_matches):
+                if item.get('ruleId') == 'learned-path-traversal-python' and '_spool_offset' in item:
+                    match_spool.seek(item['_spool_offset'])
+                    visible_matches[index] = json.loads(match_spool.readline())
+            before_containment = len(visible_matches)
+            visible_matches, containment_errors = filter_containment(visible_matches, self._native_timeout())
+            containment_dropped = before_containment - len(visible_matches)
         if any(m.get('ruleId', '').startswith('frame-3-') for m in visible_matches):
             from .frame_imports import FrameProbeError, filter_client_only
             try:
@@ -843,6 +865,9 @@ class ZeroNitScanner:
             elif stage == 'python-live-mapping-view':
                 from .mapping_mutations import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'python-commonprefix-containment':
+                from .path_containment import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)
             matches.append(DefectMatch(
@@ -859,6 +884,8 @@ class ZeroNitScanner:
             errors.append(frame_error)
         if mapping_errors:
             errors.append('Python mapping verification incomplete: ' + '; '.join(mapping_errors))
+        if containment_errors:
+            errors.append('Python path-containment verification incomplete: ' + '; '.join(containment_errors))
         if class_b_errors:
             errors.append("Class B exception verification incomplete: " + "; ".join(class_b_errors))
         if ownership_errors:
@@ -871,7 +898,7 @@ class ZeroNitScanner:
             targets=original_targets,
             elapsed_ms=elapsed,
             scope_excluded_files=excluded,
-            rule_suppressed_findings=len(deduped_raw_matches) - total,
+            rule_suppressed_findings=max(0, len(deduped_raw_matches) - total - containment_dropped),
             error_message="; ".join(errors) or None,
             skipped_files=all_skipped
         )
