@@ -47,8 +47,9 @@ pip install --no-deps --no-build-isolation -e .
 
 Exposes 4 MCP tools over JSON-RPC stdio: `zeronit_scan`, `zeronit_report`, `zeronit_review`, and `zeronit_heal`.
 
-Verified Node outage coverage includes [discarded read chains](docs/read-chain-failures.md)
-and [unowned child-process startup errors](docs/child-spawn-failures.md), with
-paired application failure/repair evidence and bounded provider checks.
+Verified Node outage coverage includes [discarded read chains](docs/read-chain-failures.md),
+[unowned child-process startup errors](docs/child-spawn-failures.md), and
+[unguarded `crypto.timingSafeEqual` buffer-length crashes](docs/timing-safe-equal-length.md)
+(including `stripe/stripe-node` #2928), with paired application failure/repair evidence and bounded provider checks.
 
 Python LOGIC-4 also covers [verified live mapping-view deletion](docs/mapping-view-mutations.md), including Requests PR2737, and `learned-path-traversal-python` covers [verified `os.path.commonprefix` sibling-prefix containment bypasses](docs/path-containment-commonprefix.md), including `pip` CVE-2026-1703 and `Starlette` CVE-2023-29159.

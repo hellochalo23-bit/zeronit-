@@ -1,0 +1,25 @@
+# Node.js `crypto.timingSafeEqual` unguarded buffer-length mismatch (`learned-timing-unsafe-secret-*`)
+
+`stripe/stripe-node` [issue #2928](https://github.com/stripe/stripe-node/issues/2928) exposes a recurring Node.js authentication and webhook crash: `crypto.timingSafeEqual(a, b)` throws `RangeError [ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH]` whenever the two buffers differ in byte length. Even code that guards JS string `.length` (`if (a.length !== b.length) return false;`) before UTF-8 (`TextEncoder.encode`, `Buffer.from`), `hex`, or `base64`/`base64url` encoding still crashes when non-ASCII characters or malformed encodings produce different byte lengths. This additive scanner stage (`src/cli/timing_safe_equal_length.py`) extends existing `learned-timing-unsafe-secret-typescript`, `learned-timing-unsafe-secret-javascript`, and `learned-timing-unsafe-secret-tsx`; the catalog remains 79 rules.
+
+The scanner selects `.ts`/`.tsx`/`.js`/`.jsx`/`.mjs`/`.cjs` files containing `timingSafeEqual` within `MAX_SOURCE`, runs a bounded whole-file native AST query (`MAX_OUTPUT`, `MAX_NODES`, scan deadline), and verifies genuine Node `crypto` / `node:crypto` imports (ESM default/namespace/named including aliases, CommonJS `require` including aliases and chained `require('crypto').timingSafeEqual`, and local namespace destructuring). At least one operand must have explicit variable-length encoding provenance (`Buffer.from(...)` or `TextEncoder.encode(...)`), or both operands must be provably unequal fixed-length buffers (`Buffer.alloc`/`allocUnsafe`, `new Uint8Array(N)`, `randomBytes(N)`, literals, or fixed-size digests).
+
+Byte-length guards (`a.length !== b.length`, `a.byteLength !== b.byteLength`, `&&` / `||` / ternary / enclosing `if`/`else` / negated `!(...)`, `Buffer.byteLength(...)` for exact encodings `utf8`/`ascii`/`latin1`/`binary`/`utf16le`, inline `Buffer.from(...).length`, matching fixed-width `latin1`/`ascii`/`binary`/`utf16le` string lengths, matching fixed-size hash/HMAC digests or constant byte-length guards), identical operands, same-function `try/catch`, opaque `Buffer`/`Uint8Array` parameters without local encoding provenance, local custom `timingSafeEqual` functions/methods, and WebCrypto `crypto.subtle.timingSafeEqual` stay quiet. Unknown external imports, lexical shadowing of `crypto`/`timingSafeEqual`/`Buffer`/`TextEncoder`/`Uint8Array`, visible provider/global mutations (`globalThis`/`global`), `eval`/`Function`/`with`, Unicode-escaped identifiers, and source changes fail explicitly as incomplete while retaining independent findings.
+
+Assumptions and limits: ordinary unmodified Node built-in `crypto`, `Buffer`, and `TextEncoder` semantics. This is bounded same-function syntax and provenance proof, not interprocedural call-graph or runtime monkey-patch analysis. Existing `===`/`!==` timing-unsafe secret rules are unchanged. Standalone raw `ast-grep` does not include this additive stage; use the normal scanner for verified results. Manual guidance directs adding an encoded byte-length guard before `timingSafeEqual` (or handling `RangeError`) while preserving fail-closed return and error contracts.
+
+## Evidence and repeatable application replay
+
+Exact `stripe/stripe-node` [parent](https://github.com/stripe/stripe-node/tree/6237106099542b8e0a3b52ef78308b3f678e93a6) and [repair](https://github.com/stripe/stripe-node/commit/33ec2039bf6fa5e4cb9598c0d97f6fb76f05cfb1) (`dependencies: {}`, MIT license) compiled unchanged into an isolated temp directory and ran under stock Node.js v24.20.0 with no mocks, shims, source edits, or network requests. On parent, `webhooks.constructEvent` with a 64-char non-ASCII `v1` header threw `RangeError [ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH]` 3/3 times and `NodePlatformFunctions.secureCompare('cafe', 'café')` threw `RangeError` 3/3 times; on repair, `constructEvent` cleanly threw `StripeSignatureVerificationError` 3/3 times and `secureCompare` returned `false` 3/3 times. Valid and ASCII rejection controls passed 9/9 per revision. Frozen baseline CLI missed unmodified parent (`complete clean 0`); candidate reports `NodePlatformFunctions.ts` parent `1` at line 127 (`stringLengthGuardOnly: true`) / repair `complete clean 0`.
+
+Obtain the exact official `stripe/stripe-node` source archives separately, then run:
+
+```powershell
+python scripts/verify_stripe_timingsafeequal_application.py --tsc PATH_TO_TSC --parent PARENT_SOURCE_ROOT --repair REPAIR_SOURCE_ROOT --out paired-runtime.json
+```
+
+The script verifies all `src/**/*.ts` SHA-256 fingerprints before replay, after replay, and after scanning, asserts all 30 controls, and checks full-file CLI results on `src/platform/NodePlatformFunctions.ts` for both revisions.
+
+Provenance: `stripe/stripe-node` `secureCompare` fixtures and MIT license are directly adapted; cited issue and commits are synthesized primary-source research; the Node AST length-guard verifier, regression controls, and offline replay harness are new code.
+
+[Application evidence summary](evidence/stripe-timingsafeequal-application.json) records exact package fingerprints and bounded results.

@@ -570,12 +570,14 @@ class ZeroNitScanner:
         async_candidates=set()
         read_chain_candidates=set()
         spawn_candidates=set()
+        timing_candidates=set()
         for name in str_paths:
             problem=('Scan analysis timeout exhausted' if time.perf_counter()>=self._analysis_deadline
                      else source_problem(Path(name),class_b_candidates=class_b_candidates,
                                          stream_candidates=stream_candidates,
                                          listener_candidates=listener_candidates,async_candidates=async_candidates,
-                                         read_chain_candidates=read_chain_candidates,spawn_candidates=spawn_candidates))
+                                         read_chain_candidates=read_chain_candidates,spawn_candidates=spawn_candidates,
+                                         timing_candidates=timing_candidates))
             if problem:
                 warning=f'Source skipped {name}: {problem}'
                 LOGGER.warning('%s',warning)
@@ -637,7 +639,7 @@ class ZeroNitScanner:
                 raw_matches=[m for m in original_matches if m['file'] not in repairs]+restored
                 analyzed_files.difference_update(rejected)
             repaired_sources.update({name:pair for name,pair in repairs.items() if name not in rejected and
-                                     (name in class_b_candidates or name in stream_candidates or name in listener_candidates or name in async_candidates or name in read_chain_candidates or name in spawn_candidates)})
+                                     (name in class_b_candidates or name in stream_candidates or name in listener_candidates or name in async_candidates or name in read_chain_candidates or name in spawn_candidates or name in timing_candidates)})
             if error:
                 elapsed = (time.perf_counter() - start_time) * 1000
                 return ScanResult(
@@ -715,6 +717,7 @@ class ZeroNitScanner:
         ownership_work += [(name, 'async-helper') for name in analyzed_files.intersection(async_candidates)]
         ownership_work += [(name, 'read-chain') for name in analyzed_files.intersection(read_chain_candidates)]
         ownership_work += [(name, 'child-spawn') for name in analyzed_files.intersection(spawn_candidates)]
+        ownership_work += [(name, 'timing-safe-equal') for name in analyzed_files.intersection(timing_candidates)]
         ownership_work += [(name, 'listener') for name in analyzed_files.intersection(listener_candidates)]
         for filename, family in sorted(ownership_work):
             path = Path(filename)
@@ -739,6 +742,29 @@ class ZeroNitScanner:
                 elif family == 'child-spawn':
                     from .child_spawn_failures import analyze_file as analyze_ownership
                     document = self.catalog['logic-6-unowned-child-spawn-typescript']
+                elif family == 'timing-safe-equal':
+                    from .timing_safe_equal_length import analyze_file as analyze_timing
+                    suffix = path.suffix.lower()
+                    ts_lang = LANGUAGES.get(suffix, 'typescript')
+                    rule_key = (
+                        'learned-timing-unsafe-secret-tsx' if suffix == '.tsx'
+                        else 'learned-timing-unsafe-secret-javascript' if suffix in ('.js', '.jsx', '.mjs', '.cjs')
+                        else 'learned-timing-unsafe-secret-typescript'
+                    )
+                    document = self.catalog[rule_key]
+                    raw = path.read_bytes()
+                    repair = repaired_sources.get(filename)
+                    if repair and raw != repair[0]:
+                        raise ValueError('Source changed before ownership verification')
+                    promoted = analyze_timing(
+                        path, ts_lang, self.ast_grep_cmd, document,
+                        self._native_timeout(), syntax_source=repair[1] if repair else None,
+                    )
+                    if repair or raw.startswith(b'\xef\xbb\xbf'):
+                        for match in promoted:
+                            _restore_source_match(match, raw)
+                    all_raw_matches.extend(promoted)
+                    continue
                 else:
                     from .listener_ownership import analyze_file as analyze_ownership
                     document = self.catalog['leak-3-event-listener-leak-typescript']
@@ -773,7 +799,7 @@ class ZeroNitScanner:
             file_key = str(match.get("file", "")).replace("\\", "/").lower()
             range_info = match.get("range", {})
             rule_id = match.get("ruleId", "")
-            if rule_id == 'learned-path-traversal-python':
+            if rule_id == 'learned-path-traversal-python' or rule_id.startswith('learned-timing-unsafe-secret-'):
                 span = (
                     file_key,
                     range_info.get("start", {}).get("line", 0),
@@ -867,6 +893,9 @@ class ZeroNitScanner:
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             elif stage == 'python-commonprefix-containment':
                 from .path_containment import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'node-timing-safe-equal-length':
+                from .timing_safe_equal_length import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)

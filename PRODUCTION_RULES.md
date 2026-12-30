@@ -133,3 +133,7 @@ Native candidates require bounded constructor/provider evidence. Unknown provide
 ## Python `os.path.commonprefix` path-containment bypass (`learned-path-traversal-python`)
 
 Native `commonprefix` candidates require bounded stdlib import, 2-element containment comparison, and non-separator-terminated path provenance proof. Separator-terminated bases, `commonpath`, local custom definitions, and non-path string prefixes stay quiet; unknown providers, lexical shadowing, dynamic environments, and source changes are incomplete while independent findings survive. See [scope and actual pip/Starlette evidence](docs/path-containment-commonprefix.md). Catalog count remains 79.
+
+## Node.js `crypto.timingSafeEqual` unguarded buffer-length mismatch (`learned-timing-unsafe-secret-*`)
+
+An additive TS/JS/TSX scanner stage checks genuine Node `crypto` / `node:crypto` `timingSafeEqual` calls with explicit variable-length encoding provenance (`Buffer.from` / `TextEncoder.encode`) that lack a byte-length guard or enclosing `try/catch`, including UTF-16 `string.length`-only guards on UTF-8/hex/base64 encodings. Byte-length guards, equal fixed-size digests, `try/catch`, local custom functions, WebCrypto `crypto.subtle`, and opaque `Buffer`/`Uint8Array` parameters stay quiet; unknown imports, lexical shadowing, provider/global mutation, dynamic environments, and source changes are incomplete while independent findings survive. See [scope and actual stripe-node evidence](docs/timing-safe-equal-length.md). Catalog count remains 79.
