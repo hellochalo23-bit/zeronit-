@@ -1,0 +1,19 @@
+{
+  "stripe_node": {
+    "repository": "https://github.com/stripe/stripe-node",
+    "issue": "https://github.com/stripe/stripe-node/issues/2928",
+    "source_path": "src/platform/NodePlatformFunctions.ts",
+    "parent": {
+      "revision": "6237106099542b8e0a3b52ef78308b3f678e93a6",
+      "package_sha256": "2832c7467948b471f0d12c0affed7781a788e4a12d041f32c4c27d6514db92bd",
+      "source_sha256": "6a324d6b23536e869cfa5efefa44453c7ffba3d753edaa1385f3145a7b3c9b98",
+      "fixture_sha256": "951d639a5874e940f163709b98dcfc00cb386d0131a8a7be50bcd10fa5a61194"
+    },
+    "repair": {
+      "revision": "33ec2039bf6fa5e4cb9598c0d97f6fb76f05cfb1",
+      "package_sha256": "d1984718b62ea58deed3353820832c152e0888e554898b0601d9f2ea1b9868d6",
+      "source_sha256": "4907a525e47deedf5358e9914d575133514aba0defa186a17608b905d8504431",
+      "fixture_sha256": "6ff4e9953add66ea7e7394a0dfa3fdeaa5913da39beff29ac627a92a96710479"
+    }
+  }
+}
