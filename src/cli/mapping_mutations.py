@@ -1,4 +1,4 @@
-"""Constructor evidence for LOGIC-4's conditional live-items deletion candidates.
+"""Constructor evidence for LOGIC-4's conditional live mapping view candidates.
 
 This module reads Python syntax and one reviewed compatibility provider. It never
 imports scanned code. Existing direct-loop findings do not enter this proof.
@@ -20,6 +20,20 @@ REQUESTS_COMPAT = '86aec2287a3290db3ccb328f00988e9074093e8369f40f3d32e7d37619429
 
 def _name(node, name):
     return isinstance(node, ast.Name) and node.id == name
+
+
+def _keys_shape(loop):
+    """Recheck the exact native keys candidate against Python's parsed tree."""
+    if not (isinstance(loop.target, ast.Name) and isinstance(loop.iter, ast.Call)
+            and isinstance(loop.iter.func, ast.Attribute)
+            and isinstance(loop.iter.func.value, ast.Name)):
+        return False
+    key, collection = loop.target.id, loop.iter.func.value.id
+    expected = ast.parse(
+        f'for {key} in {collection}.keys():\n'
+        f'    if {collection}[{key}] is None:\n'
+        f'        del {collection}[{key}]\n').body[0]
+    return ast.dump(loop) == ast.dump(expected)
 
 
 def _scope_nodes(scope):
@@ -163,11 +177,13 @@ class MappingProof:
 
 
 def filter_candidates(matches, timeout):
-    """Filter only added items-view matches; retain independent findings on error."""
+    """Filter added view candidates; retain independent findings on error."""
     deadline = time.monotonic() + timeout
     proofs, result, errors = {}, [], []
     for match in matches:
-        if match.get('ruleId') != RULE or 'VALUE' not in match.get('metaVariables', {}).get('single', {}):
+        metadata = match.get('metaVariables', {}).get('single', {})
+        keys_view = 'KEY_VIEW' in metadata
+        if match.get('ruleId') != RULE or not ('VALUE' in metadata or keys_view):
             result.append(match)
             continue
         try:
@@ -187,11 +203,14 @@ def filter_candidates(matches, timeout):
             loops = [n for n in ast.walk(proof.tree) if isinstance(n, ast.For) and n.lineno == line]
             if len(loops) != 1:
                 raise ValueError('mapping candidate syntax does not identify one loop')
+            if keys_view and not _keys_shape(loops[0]):
+                raise ValueError('mapping keys candidate shape is unverified')
             provider = proof.prove(loops[0])
             proof.verify()
             if provider is not None:
                 match['verification'] = {'stage': 'python-live-mapping-view', 'provider': provider,
-                                         'mechanism': 'conditional-items-view-deletion'}
+                                         'mechanism': ('conditional-keys-view-deletion' if keys_view
+                                                       else 'conditional-items-view-deletion')}
                 result.append(match)
         except (OSError, ValueError, SyntaxError, TimeoutError) as error:
             errors.append(f"{match['file']}:{match['range']['start']['line'] + 1}: {error}")
@@ -200,8 +219,9 @@ def filter_candidates(matches, timeout):
 
 def diagnostic_rule(document, verification):
     result = dict(document)
+    view = 'keys' if verification.get('mechanism') == 'conditional-keys-view-deletion' else 'items'
     result['prescribedFix'] = {'guidance': (
         'Collect the keys to remove before deleting, or iterate over an explicit '
-        'snapshot of the mapping items. Preserve the mapping type, ordering, '
+        f'snapshot of the mapping {view}. Preserve the mapping type, ordering, '
         'case-insensitive behavior and None-removal contract. No automatic replacement is supplied.')}
     return result
