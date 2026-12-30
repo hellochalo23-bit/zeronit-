@@ -37,7 +37,7 @@ jobs:
       - name: Exercise the production scanner and failure paths
         shell: pwsh
         run: |
-          foreach ($suite in 'reliability','concurrency_regressions','async_helper_failures','read_chain_failures','child_spawn_failures','node_build_profile','typed_react_guard','framework_repairs','resource_precision','stream_ownership','provider_ownership','provider_input_lifetime','provider_directory_lifetime','listener_ownership','listener_exceptions','ownership_indexes','ownership_transport','promise_executors','importer_prefilter','catalog_publication','report_ranges','review_reporting','github_pr','cli_scanner','domain4','learned_rules','production_domains','scan_scope','pr_features','precision_performance','filesystem_boundaries') {
+          foreach ($suite in 'reliability','concurrency_regressions','async_helper_failures','read_chain_failures','child_spawn_failures','mapping_mutations','node_build_profile','typed_react_guard','framework_repairs','resource_precision','stream_ownership','provider_ownership','provider_input_lifetime','provider_directory_lifetime','listener_ownership','listener_exceptions','ownership_indexes','ownership_transport','promise_executors','importer_prefilter','catalog_publication','report_ranges','review_reporting','github_pr','cli_scanner','domain4','learned_rules','production_domains','scan_scope','pr_features','precision_performance','filesystem_boundaries') {
             python -m unittest discover -s tests -p "test_$suite.py" -v
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

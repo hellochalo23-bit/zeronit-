@@ -1,2 +1,3 @@
 # These are exact external test bytes, including LF-sensitive identity receipts.
 tests/fixtures/provider_ownership/* -text
+tests/fixtures/mapping_mutations/* -text
