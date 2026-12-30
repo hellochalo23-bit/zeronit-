@@ -23,9 +23,14 @@ matcher:
     - pattern:
         context: "for $KEY, $VALUE in $COL.items():\n    if $VALUE is None:\n        del $COL[$KEY]"
         strictness: cst
+    - pattern:
+        context: "for $KEY in $COL.$KEY_VIEW():\n    if $COL[$KEY] is None:\n        del $COL[$KEY]"
+        strictness: cst
   constraints:
     COL:
       kind: identifier
+    KEY_VIEW:
+      regex: ^keys$
 founderImpact: A cleanup pass can leave work unprocessed or abort the request.
 causalWhy: The loop advances through the same collection whose size changes. Built-in
   lists/arrays can skip entries and dict/set iterators can raise on a size change.
@@ -40,7 +45,7 @@ test_clean: "items=[1,2,3,4]\nfor item in items.copy():\n    items.remove(item)\
   raise SystemExit(1 if items else 0)\n"
 guardrails:
   scope: Single direct mutation loop bodies, identical captured collection and receiver;
-    conditional items-view deletion is a native candidate requiring the scanner's
+    conditional items/keys-view deletion is a native candidate requiring the scanner's
     Python mapping constructor proof. Unknown providers are incomplete; arbitrary
     custom items methods are not attributed to a live mapping view.
     copies, break/reset control flow, aliases and custom iterator semantics are excluded
