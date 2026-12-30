@@ -1,0 +1,14 @@
+{
+  "parent": {
+    "revision": "c7c26fb8eb60a181795c9a39c41519bc0263b8a1",
+    "sessions_sha256": "b5578f0d9debbd5a5ad70b60280be057e5246f1b2dd76ee100ef99a0ad93dc3a",
+    "package_sha256": "501c7808c20e1a8261cdfa6c05f7827a540c60395d79cb1c17b73799a93c43d1",
+    "fixture_sha256": "e44ca91c358036fbc3dcdf3075c209e7abaa015b2a189f7d79f68258c430956a"
+  },
+  "repair": {
+    "revision": "4947cd01ae4ebcfb1ce97345d1e9232c331331da",
+    "sessions_sha256": "0fd61399920147402afa1142699d557282985da7de916b625a7d3dbf8dc7bdab",
+    "package_sha256": "b45292b565d03c4940a227509b21158b55404030b4190522a5720bbbbad8b1f6",
+    "fixture_sha256": "b0d0c0fa2cfaff83bd2392705f6466e18a196332696ecb0a8311c370c432bbcd"
+  }
+}

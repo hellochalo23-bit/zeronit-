@@ -1,0 +1,25 @@
+{
+  "upstream_pr": "https://github.com/psf/requests/pull/2737",
+  "runtime": "Official Python 3.8.10 embedded amd64; Windows; unchanged application archives; no network requests or compatibility shims",
+  "runtime_archive_sha256": "abbe314e9b41603dde0a823b76f5bbbe17b3de3e5ac4ef06b759da5466711271",
+  "observations": {
+    "parent_removal_failures": 6,
+    "repair_removal_passes": 6,
+    "normal_empty_replace_passes_per_revision": 9,
+    "baseline_original_scan_exit": 0,
+    "candidate_original_scan_exit": 1,
+    "candidate_repair_scan_exit": 0,
+    "original_line": 66,
+    "initial_final_key_removal": "OrderedDict final-entry removal did not raise; witness removes first entry and advances iterator"
+  },
+  "revisions": {
+    "parent": {
+      "revision": "c7c26fb8eb60a181795c9a39c41519bc0263b8a1",
+      "package_sha256": "501c7808c20e1a8261cdfa6c05f7827a540c60395d79cb1c17b73799a93c43d1"
+    },
+    "repair": {
+      "revision": "4947cd01ae4ebcfb1ce97345d1e9232c331331da",
+      "package_sha256": "b45292b565d03c4940a227509b21158b55404030b4190522a5720bbbbad8b1f6"
+    }
+  }
+}
