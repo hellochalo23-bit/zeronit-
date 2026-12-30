@@ -129,3 +129,7 @@ Stream/listener proofs share immutable per-file indexes for exact spans, contain
 ## Python conditional mapping-view deletion (LOGIC-4)
 
 Native candidates require bounded constructor/provider evidence. Unknown providers are incomplete and independent findings survive. See [scope and actual Requests application proof](docs/mapping-view-mutations.md). Catalog count remains 79.
+
+## Python `os.path.commonprefix` path-containment bypass (`learned-path-traversal-python`)
+
+Native `commonprefix` candidates require bounded stdlib import, 2-element containment comparison, and non-separator-terminated path provenance proof. Separator-terminated bases, `commonpath`, local custom definitions, and non-path string prefixes stay quiet; unknown providers, lexical shadowing, dynamic environments, and source changes are incomplete while independent findings survive. See [scope and actual pip/Starlette evidence](docs/path-containment-commonprefix.md). Catalog count remains 79.

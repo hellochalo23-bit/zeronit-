@@ -51,4 +51,4 @@ Verified Node outage coverage includes [discarded read chains](docs/read-chain-f
 and [unowned child-process startup errors](docs/child-spawn-failures.md), with
 paired application failure/repair evidence and bounded provider checks.
 
-Python LOGIC-4 also covers [verified live mapping-view deletion](docs/mapping-view-mutations.md), including Requests PR2737.
+Python LOGIC-4 also covers [verified live mapping-view deletion](docs/mapping-view-mutations.md), including Requests PR2737, and `learned-path-traversal-python` covers [verified `os.path.commonprefix` sibling-prefix containment bypasses](docs/path-containment-commonprefix.md), including `pip` CVE-2026-1703 and `Starlette` CVE-2023-29159.
