@@ -3,3 +3,6 @@ tests/fixtures/provider_ownership/* -text
 tests/fixtures/mapping_mutations/* -text
 tests/fixtures/path_containment/* -text
 tests/fixtures/timing_safe_equal/* -text
+tests/fixtures/contract_interruptions/*.py -text
+tests/fixtures/contract_interruptions/LICENSE.scrapy -text
+tests/fixtures/contract_interruptions/PROVENANCE.json text eol=lf

@@ -1,0 +1,24 @@
+{
+  "repository": "scrapy/scrapy",
+  "issue": "https://github.com/scrapy/scrapy/issues/6505",
+  "repair_pr": "https://github.com/scrapy/scrapy/pull/6542",
+  "source_path": "scrapy/contracts/__init__.py",
+  "license": "LICENSE.scrapy",
+  "scope": "Contiguous source prefix through Contract; terminal blank lines normalized to one LF. Runtime selects only unchanged add_pre_hook/add_post_hook ASTs; ordinary local request/results and list-only output adapter. Not whole-framework testing or detector admission.",
+  "parent": {
+    "commit": "ab5cb7c7d9e268b501009d991d97ca19b6f7fe96",
+    "source_blob_sha1": "9071395e3d99b73ad63edf4041a1cbbb27cd69eb",
+    "source_url": "https://github.com/scrapy/scrapy/blob/ab5cb7c7d9e268b501009d991d97ca19b6f7fe96/scrapy/contracts/__init__.py",
+    "start_line": 1,
+    "end_line": 97,
+    "excerpt_sha256": "f9f66a63fba911a1111805479a0ef2361b336a4f5bea84e42dfce34b0b75fa1e"
+  },
+  "repaired": {
+    "commit": "bfcee452b0f90dc3c642604bb77cd37f22ac0af1",
+    "source_blob_sha1": "3b4f932a01406b5c0698f50740021cb8bbbccad0",
+    "source_url": "https://github.com/scrapy/scrapy/blob/bfcee452b0f90dc3c642604bb77cd37f22ac0af1/scrapy/contracts/__init__.py",
+    "start_line": 1,
+    "end_line": 89,
+    "excerpt_sha256": "e6e8a613e379ea90ce3da67f7a3eb7ef83d961987db5260225cafc9e51f2c6f7"
+  }
+}
