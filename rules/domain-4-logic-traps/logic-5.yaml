@@ -14,6 +14,16 @@ matcher:
     - pattern:
         context: "try:\n    $$$TRY\nexcept TypeError or ValueError:\n    $$$HANDLER"
         strictness: cst
+    - all:
+      - kind: try_statement
+      - has:
+          kind: except_clause
+          stopBy: neighbor
+          has:
+            any:
+            - pattern: ValueError or $INDEX_EXCEPTION
+            - pattern: $INDEX_EXCEPTION or ValueError
+            stopBy: end
 founderImpact: An error handler can fail to catch the record error and terminate processing.
 causalWhy: Boolean or evaluates to the first truthy exception class, rather than an
   exception tuple, so the other named exception escapes.
@@ -27,9 +37,12 @@ test_broken: "try:\n    raise TypeError(\"bad record\")\nexcept ValueError or Ty
 test_clean: "try:\n    raise TypeError(\"bad record\")\nexcept (ValueError, TypeError):\n\
   \    pass\n"
 guardrails:
-  scope: Only the built-in ValueError/TypeError disjunction; not intentional bare-except
-    policies, external JSON parsing or CA-4 promise discard. The two named built-ins
-    must not be shadowed.
+  scope: Original built-in ValueError/TypeError disjunction plus a bounded ValueError/IndexError
+    extension. The added native shape is only a candidate; Python AST parity and lexical
+    builtin identity proof admit a sole ordinary handler with the added pair. Unknown,
+    rebound or dynamic providers are incomplete, retaining independent findings. Other
+    pairs, duplicate classes, multiple handlers and class-body handlers are outside
+    the extension. Manual tuple repair preserves the handler policy. No automatic rewrite.
   prohibitedModifications:
   - Do not change unrelated API behavior or suppress findings by path/name.
   verificationDirective: Run both executable fixtures and the live compiler before

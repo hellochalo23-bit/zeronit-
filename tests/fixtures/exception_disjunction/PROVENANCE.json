@@ -1,0 +1,15 @@
+{
+  "repository": "Urbine/PostWizardX3",
+  "source_path": "workflows/embed_assist.py",
+  "scope": "Exact four-line try statements, dedented only. Ordinary local category/input values; no whole application imports/network/publishing.",
+  "parent_commit": "e2911d37f897f8f55c4f54855e3162494bdbdd5c",
+  "repair_commit": "337a238fd8430774cebf907b728c3392e3469461",
+  "source_urls": {
+    "parent": "https://github.com/Urbine/PostWizardX3/blob/e2911d37f897f8f55c4f54855e3162494bdbdd5c/workflows/embed_assist.py#L241-L244",
+    "repair": "https://github.com/Urbine/PostWizardX3/blob/337a238fd8430774cebf907b728c3392e3469461/workflows/embed_assist.py#L241-L244"
+  },
+  "sha256": {
+    "parent": "05882ca0dbac8938d415a07e5b0ff4a7fb91461007478b38dc54c65db7db72d3",
+    "repaired": "73d9f97fe483df33725200ac681fb32f3722cf05ffb30d990090efa2a2df3b93"
+  }
+}

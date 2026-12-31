@@ -3,3 +3,5 @@ tests/fixtures/provider_ownership/* -text
 tests/fixtures/mapping_mutations/* -text
 tests/fixtures/path_containment/* -text
 tests/fixtures/timing_safe_equal/* -text
+tests/fixtures/exception_disjunction/*.py -text
+tests/fixtures/exception_disjunction/PROVENANCE.json text eol=lf

@@ -818,6 +818,17 @@ class ZeroNitScanner:
 
         matches: List[DefectMatch] = []
         visible_matches = filter_rule_ignores(deduped_raw_matches, policy_snapshot=policy_snapshot)
+        disjunction_errors = []
+        disjunction_dropped = 0
+        if any(m.get('ruleId') == 'logic-5-python' for m in visible_matches):
+            from .exception_disjunctions import filter_candidates as filter_disjunctions
+            for index, item in enumerate(visible_matches):
+                if item.get('ruleId') == 'logic-5-python' and '_spool_offset' in item:
+                    match_spool.seek(item['_spool_offset'])
+                    visible_matches[index] = json.loads(match_spool.readline())
+            before_disjunction = len(visible_matches)
+            visible_matches, disjunction_errors = filter_disjunctions(visible_matches, self._native_timeout())
+            disjunction_dropped = before_disjunction - len(visible_matches)
         frame_error = None
         mapping_errors = []
         if any(m.get('ruleId') == 'logic-4-python' for m in visible_matches):
@@ -891,6 +902,9 @@ class ZeroNitScanner:
             elif stage == 'python-live-mapping-view':
                 from .mapping_mutations import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'python-exception-disjunction':
+                from .exception_disjunctions import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             elif stage == 'python-commonprefix-containment':
                 from .path_containment import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
@@ -909,6 +923,8 @@ class ZeroNitScanner:
         elapsed = (time.perf_counter() - start_time) * 1000
         match_spool.close()
         errors = []
+        if disjunction_errors:
+            errors.append('Python exception-disjunction verification incomplete: ' + '; '.join(disjunction_errors))
         if frame_error:
             errors.append(frame_error)
         if mapping_errors:
@@ -927,7 +943,7 @@ class ZeroNitScanner:
             targets=original_targets,
             elapsed_ms=elapsed,
             scope_excluded_files=excluded,
-            rule_suppressed_findings=max(0, len(deduped_raw_matches) - total - containment_dropped),
+            rule_suppressed_findings=max(0, len(deduped_raw_matches) - total - containment_dropped - disjunction_dropped),
             error_message="; ".join(errors) or None,
             skipped_files=all_skipped
         )
