@@ -52,4 +52,4 @@ Verified Node outage coverage includes [discarded read chains](docs/read-chain-f
 [unguarded `crypto.timingSafeEqual` buffer-length crashes](docs/timing-safe-equal-length.md)
 (including `stripe/stripe-node` #2928), with paired application failure/repair evidence and bounded provider checks.
 
-Python LOGIC-4 also covers [verified live mapping-view deletion](docs/mapping-view-mutations.md), including Requests PR2737, and `learned-path-traversal-python` covers [verified `os.path.commonprefix` sibling-prefix containment bypasses](docs/path-containment-commonprefix.md), including `pip` CVE-2026-1703 and `Starlette` CVE-2023-29159.
+Python LOGIC-4 also covers [verified live mapping-view deletion](docs/mapping-view-mutations.md), including Requests PR2737, `learned-path-traversal-python` covers [verified `os.path.commonprefix` sibling-prefix containment bypasses](docs/path-containment-commonprefix.md), including `pip` CVE-2026-1703 and `Starlette` CVE-2023-29159, and Domain 1 `ca-6-subprocess-pipe-deadlock-python` covers [verified `subprocess.Popen` PIPE + `.wait()` deadlocks](docs/subprocess-pipe-deadlock.md), including Robot Framework #4173.

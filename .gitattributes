@@ -5,3 +5,6 @@ tests/fixtures/path_containment/* -text
 tests/fixtures/timing_safe_equal/* -text
 tests/fixtures/exception_disjunction/*.py -text
 tests/fixtures/exception_disjunction/PROVENANCE.json text eol=lf
+tests/fixtures/subprocess_pipe_deadlock/*.txt -text
+tests/fixtures/subprocess_pipe_deadlock/manifest.json text eol=lf
+tests/fixtures/subprocess_pipe_deadlock/README.md text eol=lf

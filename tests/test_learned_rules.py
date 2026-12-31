@@ -97,8 +97,8 @@ class TestLearnedOutageRules(unittest.TestCase):
     def test_catalog_separation_and_learned_schema_invariants(self) -> None:
         certified = load_catalog(include_learned=False)
         full = load_catalog(include_learned=True)
-        self.assertEqual(len(certified), 59)
-        self.assertEqual(len(full), 59 + len(EXPECTED_LEARNED_IDS))
+        self.assertEqual(len(certified), 60)
+        self.assertEqual(len(full), 60 + len(EXPECTED_LEARNED_IDS))
         self.assertTrue(EXPECTED_LEARNED_IDS <= set(full.keys()))
         self.assertTrue(EXPECTED_LEARNED_IDS.isdisjoint(set(certified.keys())))
 
@@ -750,7 +750,7 @@ class TestLearnedOutageRules(unittest.TestCase):
 
     def test_all_59_certified_after_samples_produce_zero_learned_hits(self) -> None:
         certified = load_catalog(include_learned=False)
-        self.assertEqual(len(certified), 59)
+        self.assertEqual(len(certified), 60)
         for rule_id, doc in sorted(certified.items()):
             lang = str(doc.get("language", "")).lower()
             if lang not in SUPPORTED_LANGUAGES:

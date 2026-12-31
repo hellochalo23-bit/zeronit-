@@ -1,0 +1,85 @@
+id: ca-6-subprocess-pipe-deadlock-python
+language: python
+category: DEADLOCK
+severity: HIGH
+markerToken: Popen
+markerTokens: [Popen, PIPE, wait, subprocess]
+matcher:
+  rule:
+    all:
+      - pattern: $PROC.wait($$$ARGS)
+      - not:
+          inside:
+            kind: try_statement
+            has:
+              kind: except_clause
+              has:
+                pattern: $PROC.communicate($$$CARGS)
+              stopBy: end
+            stopBy: end
+      - inside:
+          kind: module
+          has:
+            pattern: subprocess.Popen($$$PARGS)
+            stopBy: end
+          stopBy: end
+founderImpact: A child process writing more output than the OS pipe buffer fills the pipe and blocks indefinitely while the parent waits for exit, hanging the worker or service.
+causalWhy: >-
+  Calling Popen.wait() while stdout or stderr may be connected to subprocess.PIPE
+  deadlocks once the child fills the OS pipe buffer (~4-64 KB depending on platform).
+  The child blocks waiting for the parent to drain the pipe while the parent blocks
+  waiting for the child to exit. Post-wait stream reads cannot break the deadlock.
+  The native matcher is a candidate query; the application scanner removes its raw
+  results and requires the independent Python AST/symtable ownership proof before reporting.
+prescribedFix:
+  before: |
+    import subprocess
+    def run_cmd(cmd):
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return proc.wait()
+  after: |
+    import subprocess
+    def run_cmd(cmd):
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stdout, stderr = proc.communicate()
+        return proc.returncode
+guardrails:
+  scope: >-
+    Python stdlib subprocess.Popen handles where stdout or stderr may be subprocess.PIPE
+    (direct keyword, local dict unpacking, or bounded same-file config object property/helper
+    returning a PIPE dict) and .wait() is called without prior/concurrent draining or
+    communicate(), either in the same function or across methods of the same class via
+    instance container/attribute storage. Raw native matches are dropped by the scanner and
+    replaced by the independent AST/symtable proof stage. Unknown external subprocess
+    providers, lexical shadowing, wildcard imports, dynamic environments, visible provider
+    mutations, and source/budget/timeout failures report incomplete while retaining independent
+    findings. Unrelated .wait() calls and ambiguous non-Popen ownership stay quiet.
+    No automatic rewrite is supplied.
+  prohibitedModifications:
+    - Do not simply raise timeouts or ignore stderr/stdout without preserving output/error contracts.
+    - When replacing wait() with communicate(), guard against externally closed PIPE streams (CPython #131064) if callers can close process pipes beforehand.
+    - Preserve process-group, cwd, env, timeout, and return-code handling semantics.
+  verificationDirective: >-
+    Reproduce with a child process writing >128 KB to stdout/stderr using owned-process-tree
+    cleanup on timeout. Verify the parent hangs, the repaired communicate() or drained version
+    completes with exact output, and small/file/DEVNULL/closed-pipe controls pass.
+test_broken: |
+  import subprocess, sys
+  proc = subprocess.Popen(
+      [sys.executable, "-c", "import sys; sys.stdout.write('x' * 200000)"],
+      stdout=subprocess.PIPE,
+      stderr=subprocess.PIPE,
+  )
+  proc.wait()
+test_clean: |
+  import subprocess, sys
+  proc = subprocess.Popen(
+      [sys.executable, "-c", "import sys; sys.stdout.write('x' * 200000)"],
+      stdout=subprocess.PIPE,
+      stderr=subprocess.PIPE,
+  )
+  proc.communicate()
+runtimeWitness:
+  broken: timeout-hang
+  clean: exit-0
+  timeoutSeconds: 5

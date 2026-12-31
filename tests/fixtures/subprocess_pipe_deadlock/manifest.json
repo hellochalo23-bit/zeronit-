@@ -1,0 +1,20 @@
+{
+  "parent": {
+    "revision": "0d26309b993aecf2e18dd7e7768fdcfee7949ca9",
+    "source_path": "src/robot/libraries/Process.py",
+    "source_sha256": "f1b553316b394e10fb97ebf6afd5e5024152bcc4f800c8aff26734dfd2ff0037",
+    "fixture_sha256": "f1b553316b394e10fb97ebf6afd5e5024152bcc4f800c8aff26734dfd2ff0037",
+    "bytes": 45238,
+    "has_cr": false
+  },
+  "repair": {
+    "revision": "f2f2f99ad43825162109ae83e7e6886bcdfa60ba",
+    "source_path": "src/robot/libraries/Process.py",
+    "source_sha256": "cc998759bee7e0814547e7124e6d34d536881c29f1b4463ce763593f6976192b",
+    "fixture_sha256": "cc998759bee7e0814547e7124e6d34d536881c29f1b4463ce763593f6976192b",
+    "bytes": 45946,
+    "has_cr": false
+  },
+  "license_source": "robotframework-0d26309b993aecf2e18dd7e7768fdcfee7949ca9/LICENSE.txt",
+  "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+}
