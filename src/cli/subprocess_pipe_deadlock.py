@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ast
 from copy import deepcopy
+import math
 from pathlib import Path
 import symtable
 import time
@@ -72,6 +73,112 @@ def _is_self_attr(node: ast.expr) -> str | None:
     ):
         return node.attr
     return None
+
+
+def _proc_ref(node: ast.expr) -> tuple[str, str] | None:
+    if isinstance(node, ast.Name):
+        return ('name', node.id)
+    attr = _is_self_attr(node)
+    if attr is not None:
+        return ('self', attr)
+    return None
+
+
+def _assign_pairs(stmt: ast.Assign | ast.AnnAssign) -> list[tuple[ast.expr, ast.expr | None]]:
+    pairs: list[tuple[ast.expr, ast.expr | None]] = []
+    if isinstance(stmt, ast.AnnAssign):
+        if stmt.value is not None:
+            pairs.append((stmt.target, stmt.value))
+        return pairs
+    for target in stmt.targets:
+        if isinstance(target, (ast.Tuple, ast.List)):
+            if isinstance(stmt.value, (ast.Tuple, ast.List)) and len(target.elts) == len(stmt.value.elts):
+                pairs.extend(zip(target.elts, stmt.value.elts))
+            else:
+                for elt in ast.walk(target):
+                    if isinstance(elt, (ast.Name, ast.Attribute)):
+                        pairs.append((elt, None))
+        else:
+            pairs.append((target, stmt.value))
+    return pairs
+
+
+def _is_proven_finite_timeout(call: ast.Call) -> bool:
+    """Return True only when `wait(...)` passes a proven finite non-negative numeric timeout."""
+    if any(kw.arg is None for kw in call.keywords):
+        return False
+    if len(call.args) > 1:
+        return False
+    kw_timeouts = [kw.value for kw in call.keywords if kw.arg == 'timeout']
+    if len(kw_timeouts) > 1 or (call.args and kw_timeouts):
+        return False
+    expr = call.args[0] if call.args else (kw_timeouts[0] if kw_timeouts else None)
+    if expr is None:
+        return False
+    try:
+        value = ast.literal_eval(expr)
+    except (ValueError, TypeError):
+        return False
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
+def _concurrent_import_chains(stmt: ast.AST, kind: str) -> list[tuple[str, ...]]:
+    """Return exact call chains bound by `stmt` to stdlib Thread or ThreadPoolExecutor."""
+    chains: list[tuple[str, ...]] = []
+    if isinstance(stmt, ast.Import):
+        for alias in stmt.names:
+            if kind == 'Thread' and alias.name == 'threading':
+                chains.append((alias.asname or 'threading', 'Thread'))
+            elif kind == 'ThreadPoolExecutor' and alias.name == 'concurrent.futures':
+                if alias.asname:
+                    chains.append((alias.asname, 'ThreadPoolExecutor'))
+                else:
+                    chains.append(('concurrent', 'futures', 'ThreadPoolExecutor'))
+    elif isinstance(stmt, ast.ImportFrom) and stmt.level == 0:
+        if kind == 'Thread' and stmt.module == 'threading':
+            for alias in stmt.names:
+                if alias.name == 'Thread':
+                    chains.append((alias.asname or 'Thread',))
+        elif kind == 'ThreadPoolExecutor' and stmt.module == 'concurrent':
+            for alias in stmt.names:
+                if alias.name == 'futures':
+                    chains.append((alias.asname or 'futures', 'ThreadPoolExecutor'))
+        elif kind == 'ThreadPoolExecutor' and stmt.module == 'concurrent.futures':
+            for alias in stmt.names:
+                if alias.name == 'ThreadPoolExecutor':
+                    chains.append((alias.asname or 'ThreadPoolExecutor',))
+    return chains
+
+
+def _import_binds_root(stmt: ast.AST, root: str) -> bool:
+    if isinstance(stmt, ast.Import):
+        return any((a.asname or a.name.split('.')[0]) == root for a in stmt.names)
+    if isinstance(stmt, ast.ImportFrom):
+        return any((a.asname or a.name) == root for a in stmt.names)
+    return False
+
+
+def _is_non_import_binding(node: ast.AST, name: str) -> bool:
+    if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, (ast.Store, ast.Del)):
+        return True
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
+        return True
+    if isinstance(node, ast.ExceptHandler) and node.name == name:
+        return True
+    return False
+
+
+def _is_compatible_import_binding(stmt: ast.AST, root: str, chain: tuple[str, ...], kind: str) -> bool:
+    if chain in _concurrent_import_chains(stmt, kind):
+        return True
+    # Allow sibling `import concurrent.other` alongside `import concurrent.futures`.
+    if isinstance(stmt, ast.Import) and root == 'concurrent' and len(chain) == 3 and chain[:2] == ('concurrent', 'futures'):
+        return all(
+            a.name.startswith('concurrent.') and a.asname is None
+            for a in stmt.names
+            if (a.asname or a.name.split('.')[0]) == root
+        )
+    return False
 
 
 def _stmt_start_pos(node: ast.AST) -> tuple[int, int]:
@@ -683,20 +790,234 @@ class _SubprocessProof:
             return False
         return type(value) is int and value < 0
 
+    def _is_stdlib_concurrent_call(self, call: ast.Call, kind: str, owner_scope: ast.AST) -> bool:
+        """Return True only when `call` resolves to unmodified stdlib Thread/ThreadPoolExecutor."""
+        chain = _extract_attr_chain(call.func)
+        if chain is None:
+            return False
+        root = chain[0]
+        if self.has_wildcard_import or self.dynamic_imports:
+            return False
+
+        # Resolve `root` lexically from `owner_scope` upward (skipping ClassDef scopes).
+        resolved = False
+        enclosing_scopes: list[ast.AST] = []
+        cur: ast.AST | None = owner_scope
+        while cur is not None:
+            if isinstance(cur, ast.ClassDef):
+                cur = self._owner_scope(cur)
+                continue
+            enclosing_scopes.append(cur)
+            if cur is self.tree:
+                scope_stmts = list(_scope_nodes(self.tree))
+                if any(_is_non_import_binding(n, root) for n in scope_stmts):
+                    return False
+                binding_imports = [
+                    n for n in scope_stmts
+                    if isinstance(n, (ast.Import, ast.ImportFrom)) and _import_binds_root(n, root)
+                ]
+                if not binding_imports:
+                    return False
+                if any(not _is_compatible_import_binding(n, root, chain, kind) for n in binding_imports):
+                    return False
+                if not any(
+                    chain in _concurrent_import_chains(n, kind) and self._guaranteed_before(n, self.tree, call)
+                    for n in binding_imports
+                ):
+                    return False
+                resolved = True
+                break
+            try:
+                tbl = self._table(cur)
+            except ValueError:
+                return False
+            if root in tbl.get_identifiers():
+                sym = tbl.lookup(root)
+                if sym.is_parameter() or sym.is_assigned() or sym.is_imported():
+                    scope_stmts = list(_scope_nodes(cur))
+                    if any(_is_non_import_binding(n, root) for n in scope_stmts) or sym.is_parameter():
+                        return False
+                    binding_imports = [
+                        n for n in scope_stmts
+                        if isinstance(n, (ast.Import, ast.ImportFrom)) and _import_binds_root(n, root)
+                    ]
+                    if not binding_imports:
+                        return False
+                    if any(not _is_compatible_import_binding(n, root, chain, kind) for n in binding_imports):
+                        return False
+                    if not any(
+                        chain in _concurrent_import_chains(n, kind) and self._guaranteed_before(n, cur, call)
+                        for n in binding_imports
+                    ):
+                        return False
+                    resolved = True
+                    break
+            cur = self._owner_scope(cur)
+
+        if not resolved:
+            return False
+
+        # Reject dynamic environments and visible mutations in module/enclosing/global-mutating scopes.
+        checked_scopes = list(enclosing_scopes)
+        if self.tree not in checked_scopes:
+            checked_scopes.append(self.tree)
+        for node in self.nodes:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node not in checked_scopes:
+                if any(isinstance(n, ast.Global) and root in n.names for n in _scope_nodes(node)):
+                    checked_scopes.append(node)
+
+        for scope in checked_scopes:
+            for node in _scope_nodes(scope):
+                _check_deadline(self.deadline)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in DYNAMIC_CALLS:
+                    return False
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                    if node.value.id in self.sys_aliases and node.attr == 'modules':
+                        return False
+                    if node.value.id in self.importlib_aliases and node.attr == 'import_module':
+                        return False
+                    if node.value.id == root and node.attr == '__dict__' and isinstance(self.parents.get(node), ast.Subscript):
+                        return False
+                if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                    attr_chain = _extract_attr_chain(node)
+                    if attr_chain is not None and len(attr_chain) >= 2 and len(attr_chain) <= len(chain):
+                        if attr_chain == chain[:len(attr_chain)]:
+                            return False
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id in ('setattr', 'delattr')
+                    and node.args
+                ):
+                    arg_chain = _extract_attr_chain(node.args[0])
+                    if arg_chain is not None and arg_chain == chain[:len(arg_chain)]:
+                        return False
+                if isinstance(node, ast.Name) and node.id == root and isinstance(node.ctx, (ast.Store, ast.Del)):
+                    parent = self.parents.get(node)
+                    if not isinstance(parent, (ast.Import, ast.ImportFrom)):
+                        return False
+        return True
+
     def _wait_is_protected(
         self,
         wait_call: ast.Call,
         wait_stmt: ast.AST,
         owner_scope: ast.AST,
-        proc_names: set[str],
+        initial_proc_refs: set[tuple[str, str]],
         need_stdout: bool,
         need_stderr: bool,
+        *,
+        after_pos: tuple[int, int] | None = None,
     ) -> bool:
-        """Check communicate(), try/except TimeoutExpired+communicate(), pre-wait drain/close, or concurrent reader."""
-        has_timeout_kw = any(kw.arg == 'timeout' for kw in wait_call.keywords) or len(wait_call.args) >= 1
+        """Check communicate(), finite-timeout TimeoutExpired+communicate(), pre-wait drain/close, or concurrent reader."""
+        nodes = sorted(_scope_nodes(owner_scope), key=_stmt_start_pos)
+        wait_pos = _stmt_start_pos(wait_call)
+        must_proc_refs: set[tuple[str, str]] = set(initial_proc_refs)
+        aliases: dict[tuple[str, str], str] = {}
+        threads: dict[tuple[str, str], set[str]] = {}
+        executors: set[tuple[str, str]] = set()
+        drained: set[str] = set()
+        required = {stream for stream, needed in (('stdout', need_stdout), ('stderr', need_stderr)) if needed}
 
-        # 1. Enclosing `try ... except TimeoutExpired/Exception: proc.communicate()` (only when timeout given)
-        if has_timeout_kw:
+        def stream(expr):
+            if isinstance(expr, ast.Attribute) and expr.attr in ('stdout', 'stderr'):
+                r_ref = _proc_ref(expr.value)
+                if r_ref is not None and r_ref in must_proc_refs:
+                    return expr.attr
+            expr_ref = _proc_ref(expr)
+            return aliases.get(expr_ref) if expr_ref is not None else None
+
+        def reader(target, args=(), keywords=()):
+            if isinstance(target, ast.Attribute) and self._complete_read(
+                ast.Call(func=target, args=list(args), keywords=list(keywords))
+            ):
+                found = stream(target.value)
+                return {found} if found else set()
+            return set()
+
+        for node in nodes:
+            _check_deadline(self.deadline)
+            npos = _stmt_start_pos(node)
+            if after_pos is not None and npos < after_pos:
+                continue
+            if npos >= wait_pos:
+                continue
+            guaranteed = self._guaranteed_before(node, owner_scope, wait_call)
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                prev_must = set(must_proc_refs)
+                for target, rhs in _assign_pairs(node):
+                    if isinstance(target, ast.Attribute) and isinstance(target.value, (ast.Name, ast.Attribute)):
+                        owner_ref = _proc_ref(target.value)
+                        if owner_ref is not None:
+                            if target.attr == 'start':
+                                threads.pop(owner_ref, None)
+                            elif target.attr == 'submit':
+                                executors.discard(owner_ref)
+                    t_ref = _proc_ref(target)
+                    if t_ref is None:
+                        continue
+                    aliases.pop(t_ref, None)
+                    threads.pop(t_ref, None)
+                    executors.discard(t_ref)
+                    if guaranteed and rhs is not None:
+                        r_ref = _proc_ref(rhs)
+                        if r_ref is not None and r_ref in prev_must:
+                            must_proc_refs.add(t_ref)
+                        else:
+                            must_proc_refs.discard(t_ref)
+                        found = stream(rhs)
+                        if found:
+                            aliases[t_ref] = found
+                        if isinstance(rhs, ast.Call):
+                            if self._is_stdlib_concurrent_call(rhs, 'Thread', owner_scope):
+                                target_fn = next((kw.value for kw in rhs.keywords if kw.arg == 'target'), None)
+                                args = next((kw.value for kw in rhs.keywords if kw.arg == 'args'), ast.Tuple(elts=[]))
+                                kwargs = next((kw.value for kw in rhs.keywords if kw.arg == 'kwargs'), ast.Dict(keys=[], values=[]))
+                                if (isinstance(args, (ast.Tuple, ast.List)) and isinstance(kwargs, ast.Dict)
+                                        and all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in kwargs.keys)):
+                                    keywords = [ast.keyword(arg=key.value, value=value) for key, value in zip(kwargs.keys, kwargs.values)]
+                                    threads[t_ref] = reader(target_fn, args.elts, keywords)
+                            elif self._is_stdlib_concurrent_call(rhs, 'ThreadPoolExecutor', owner_scope):
+                                executors.add(t_ref)
+                    else:
+                        must_proc_refs.discard(t_ref)
+            elif isinstance(node, ast.Delete):
+                for target in node.targets:
+                    t_ref = _proc_ref(target)
+                    if t_ref is not None:
+                        must_proc_refs.discard(t_ref)
+                        aliases.pop(t_ref, None)
+                        threads.pop(t_ref, None)
+                        executors.discard(t_ref)
+            elif isinstance(node, ast.With) and guaranteed:
+                for item in node.items:
+                    if isinstance(item.context_expr, ast.Call) and item.optional_vars is not None:
+                        v_ref = _proc_ref(item.optional_vars)
+                        if v_ref is not None and self._is_stdlib_concurrent_call(item.context_expr, 'ThreadPoolExecutor', owner_scope):
+                            executors.add(v_ref)
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and guaranteed:
+                recv = node.func.value
+                recv_ref = _proc_ref(recv)
+                if node.func.attr == 'communicate' and recv_ref is not None and recv_ref in must_proc_refs:
+                    return True
+                if self._complete_read(node):
+                    found = stream(recv)
+                    if found:
+                        drained.add(found)
+                if recv_ref is not None:
+                    if node.func.attr == 'start':
+                        drained.update(threads.get(recv_ref, set()))
+                    elif node.func.attr == 'submit' and recv_ref in executors and len(node.args) == 1 and not node.keywords:
+                        drained.update(reader(node.args[0]))
+            elif isinstance(node, (ast.For, ast.While)) and guaranteed:
+                drained.update(self._eof_loop_streams(node, stream))
+
+        if required <= drained:
+            return True
+
+        # Enclosing `try ... except TimeoutExpired/Exception: proc.communicate()`
+        # only establishes protection when wait() passes a proven finite timeout.
+        if _is_proven_finite_timeout(wait_call):
             cur = self.parents.get(wait_call)
             while cur is not None and cur is not owner_scope:
                 if isinstance(cur, ast.Try):
@@ -715,90 +1036,43 @@ class _SubprocessProof:
                             )
                         else:
                             exc_match = False
-                        if exc_match:
-                            for sub in ast.walk(ast.Module(body=handler.body, type_ignores=[])):
-                                if (
-                                    isinstance(sub, ast.Call)
-                                    and isinstance(sub.func, ast.Attribute)
-                                    and sub.func.attr == 'communicate'
-                                    and isinstance(sub.func.value, ast.Name)
-                                    and sub.func.value.id in proc_names
-                                    and self._guaranteed_before(sub, handler, None)
-                                ):
-                                    return True
+                        if not exc_match:
+                            continue
+                        handler_refs = set(must_proc_refs)
+                        handler_nodes = sorted(_scope_nodes(handler), key=_stmt_start_pos)
+                        for sub in handler_nodes:
+                            _check_deadline(self.deadline)
+                            if isinstance(sub, (ast.Assign, ast.AnnAssign)):
+                                prev_h = set(handler_refs)
+                                h_guar = self._guaranteed_before(sub, handler, None)
+                                for target, rhs in _assign_pairs(sub):
+                                    t_ref = _proc_ref(target)
+                                    if t_ref is None:
+                                        continue
+                                    if h_guar and rhs is not None:
+                                        r_ref = _proc_ref(rhs)
+                                        if r_ref is not None and r_ref in prev_h:
+                                            handler_refs.add(t_ref)
+                                        else:
+                                            handler_refs.discard(t_ref)
+                                    else:
+                                        handler_refs.discard(t_ref)
+                            elif isinstance(sub, ast.Delete):
+                                for target in sub.targets:
+                                    t_ref = _proc_ref(target)
+                                    if t_ref is not None:
+                                        handler_refs.discard(t_ref)
+                            elif (
+                                isinstance(sub, ast.Call)
+                                and isinstance(sub.func, ast.Attribute)
+                                and sub.func.attr == 'communicate'
+                                and _proc_ref(sub.func.value) in handler_refs
+                                and self._guaranteed_before(sub, handler, None)
+                            ):
+                                return True
                 cur = self.parents.get(cur)
 
-        nodes = sorted(_scope_nodes(owner_scope), key=_stmt_start_pos)
-        aliases: dict[str, str] = {}
-        threads: dict[str, set[str]] = {}
-        executors: set[str] = set()
-        drained: set[str] = set()
-        required = {stream for stream, needed in (('stdout', need_stdout), ('stderr', need_stderr)) if needed}
-
-        def stream(expr):
-            if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
-                if expr.value.id in proc_names and expr.attr in ('stdout', 'stderr'):
-                    return expr.attr
-            return aliases.get(expr.id) if isinstance(expr, ast.Name) else None
-
-        def reader(target, args=(), keywords=()):
-            if isinstance(target, ast.Attribute) and self._complete_read(
-                ast.Call(func=target, args=list(args), keywords=list(keywords))
-            ):
-                found = stream(target.value)
-                return {found} if found else set()
-            return set()
-
-        def call_name(call):
-            return call.func.id if isinstance(call.func, ast.Name) else call.func.attr if isinstance(call.func, ast.Attribute) else ''
-
-        for node in nodes:
-            _check_deadline(self.deadline)
-            if not self._guaranteed_before(node, owner_scope, wait_call):
-                continue
-            if isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if not isinstance(target, ast.Name):
-                        continue
-                    aliases.pop(target.id, None)
-                    threads.pop(target.id, None)
-                    executors.discard(target.id)
-                    found = stream(node.value)
-                    if found:
-                        aliases[target.id] = found
-                    if isinstance(node.value, ast.Call):
-                        name = call_name(node.value)
-                        if name == 'Thread':
-                            target_fn = next((kw.value for kw in node.value.keywords if kw.arg == 'target'), None)
-                            args = next((kw.value for kw in node.value.keywords if kw.arg == 'args'), ast.Tuple(elts=[]))
-                            kwargs = next((kw.value for kw in node.value.keywords if kw.arg == 'kwargs'), ast.Dict(keys=[], values=[]))
-                            if (isinstance(args, (ast.Tuple, ast.List)) and isinstance(kwargs, ast.Dict)
-                                    and all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in kwargs.keys)):
-                                keywords = [ast.keyword(arg=key.value, value=value) for key, value in zip(kwargs.keys, kwargs.values)]
-                                threads[target.id] = reader(target_fn, args.elts, keywords)
-                        elif name == 'ThreadPoolExecutor':
-                            executors.add(target.id)
-            elif isinstance(node, ast.With):
-                for item in node.items:
-                    if isinstance(item.context_expr, ast.Call) and isinstance(item.optional_vars, ast.Name):
-                        if call_name(item.context_expr) == 'ThreadPoolExecutor':
-                            executors.add(item.optional_vars.id)
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                recv = node.func.value
-                if node.func.attr == 'communicate' and isinstance(recv, ast.Name) and recv.id in proc_names:
-                    return True
-                if self._complete_read(node):
-                    found = stream(recv)
-                    if found:
-                        drained.add(found)
-                if isinstance(recv, ast.Name):
-                    if node.func.attr == 'start':
-                        drained.update(threads.get(recv.id, set()))
-                    elif node.func.attr == 'submit' and recv.id in executors and len(node.args) == 1 and not node.keywords:
-                        drained.update(reader(node.args[0]))
-            elif isinstance(node, (ast.For, ast.While)):
-                drained.update(self._eof_loop_streams(node, stream))
-        return required <= drained
+        return False
 
     def _eof_loop_streams(self, loop: ast.For | ast.While, stream) -> set[str]:
         """Recognize complete iteration and the two bounded selector EOF idioms.
@@ -925,40 +1199,41 @@ class _SubprocessProof:
             })
         return entries
 
-    def _alias_and_reassignment_map(
+    def _live_resource_refs(
         self,
         scope: ast.AST,
-        base_var: str,
+        base_ref: tuple[str, str],
         after_pos: tuple[int, int],
-        before_pos: tuple[int, int],
-    ) -> tuple[set[str], bool]:
-        """Return (alias_names_including_base, base_reassigned_before_wait)."""
-        names = {base_var}
-        base_reassigned = False
-        stmts = [n for n in _scope_nodes(scope) if isinstance(n, (ast.Assign, ast.AnnAssign))]
+        wait_call: ast.Call,
+    ) -> set[tuple[str, str]]:
+        """Track bindings that may still reference the Popen handle created at `after_pos`."""
+        live = {base_ref}
+        before_pos = _stmt_start_pos(wait_call)
+        stmts = [n for n in _scope_nodes(scope) if isinstance(n, (ast.Assign, ast.AnnAssign, ast.Delete))]
         stmts.sort(key=_stmt_start_pos)
         for st in stmts:
             pos = _stmt_start_pos(st)
-            if not (after_pos < pos < before_pos):
+            if not (after_pos <= pos < before_pos):
                 continue
-            if isinstance(st, ast.Assign):
-                targets = [t.id for t in st.targets if isinstance(t, ast.Name)]
-                if isinstance(st.value, ast.Name) and st.value.id in names:
-                    names.update(targets)
-                else:
-                    for t in targets:
-                        if t == base_var:
-                            base_reassigned = True
-                        elif t in names:
-                            names.discard(t)
-            elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and st.value is not None:
-                if isinstance(st.value, ast.Name) and st.value.id in names:
-                    names.add(st.target.id)
-                elif st.target.id == base_var:
-                    base_reassigned = True
-                elif st.target.id in names:
-                    names.discard(st.target.id)
-        return names, base_reassigned
+            guaranteed = self._guaranteed_before(st, scope, wait_call)
+            if isinstance(st, ast.Delete):
+                if guaranteed:
+                    for target in st.targets:
+                        t_ref = _proc_ref(target)
+                        if t_ref is not None:
+                            live.discard(t_ref)
+                continue
+            prev_live = set(live)
+            for target, rhs in _assign_pairs(st):
+                t_ref = _proc_ref(target)
+                if t_ref is None:
+                    continue
+                r_ref = _proc_ref(rhs) if rhs is not None else None
+                if r_ref is not None and r_ref in prev_live:
+                    live.add(t_ref)
+                elif guaranteed:
+                    live.discard(t_ref)
+        return live
 
     def _validate_candidate_env(self, scope: ast.AST, root_sym: str | None, pipe_syms: set[str], unknown_pipes: set[str]) -> None:
         if unknown_pipes:
@@ -1013,35 +1288,37 @@ class _SubprocessProof:
             if wpos in seen_waits:
                 continue
             recv = wait_call.func.value  # type: ignore[attr-defined]
-            if isinstance(recv, ast.Name):
-                for entry in entries:
-                    if not (entry['out_pipe'] or entry['err_pipe']):
-                        continue
-                    if entry['var'] is None or entry['end'] > wpos:
-                        continue
-                    aliases, reassigned = self._alias_and_reassignment_map(scope, entry['var'], entry['pos'], wpos)
-                    if reassigned or recv.id not in aliases:
-                        continue
-                    self._validate_candidate_env(scope, entry['root_sym'], entry['pipe_syms'], entry['unknown_pipes'])
-                    if self._wait_is_protected(wait_call, self._direct_stmt_owner(wait_call), scope, aliases, entry['out_pipe'], entry['err_pipe']):
-                        continue
-                    seen_waits.add(wpos)
-                    findings.append(self._make_finding(wait_call, 'same-function-popen-wait', entry['out_pipe'], entry['err_pipe']))
-                    break
-            elif _is_self_attr(recv) is not None:
-                attr = _is_self_attr(recv)
-                for entry in entries:
-                    if not (entry['out_pipe'] or entry['err_pipe']):
-                        continue
-                    if entry.get('attr') != attr or entry['end'] > wpos:
-                        continue
-                    self._validate_candidate_env(scope, entry['root_sym'], entry['pipe_syms'], entry['unknown_pipes'])
-                    # Check protect on self.<attr> (not alias-mapped)
-                    if self._wait_is_protected(wait_call, self._direct_stmt_owner(wait_call), scope, {f'self.{attr}'}, entry['out_pipe'], entry['err_pipe']):
-                        continue
-                    seen_waits.add(wpos)
-                    findings.append(self._make_finding(wait_call, 'same-function-popen-wait', entry['out_pipe'], entry['err_pipe']))
-                    break
+            recv_ref = _proc_ref(recv)
+            if recv_ref is None:
+                continue
+            for entry in entries:
+                if not (entry['out_pipe'] or entry['err_pipe']):
+                    continue
+                if entry['end'] > wpos:
+                    continue
+                if entry['var'] is not None:
+                    base_ref = ('name', entry['var'])
+                elif entry.get('attr') is not None:
+                    base_ref = ('self', entry['attr'])
+                else:
+                    continue
+                live_refs = self._live_resource_refs(scope, base_ref, entry['end'], wait_call)
+                if recv_ref not in live_refs:
+                    continue
+                self._validate_candidate_env(scope, entry['root_sym'], entry['pipe_syms'], entry['unknown_pipes'])
+                if self._wait_is_protected(
+                    wait_call,
+                    self._direct_stmt_owner(wait_call),
+                    scope,
+                    {base_ref},
+                    entry['out_pipe'],
+                    entry['err_pipe'],
+                    after_pos=entry['end'],
+                ):
+                    continue
+                seen_waits.add(wpos)
+                findings.append(self._make_finding(wait_call, 'same-function-popen-wait', entry['out_pipe'], entry['err_pipe']))
+                break
 
     def _analyze_class(self, cls: ast.ClassDef, findings: list[dict], seen_waits: set[tuple[int, int]]) -> None:
         # Step 1: discover all Popen(..., PIPE) handles stored into `self.<container>` across methods
@@ -1165,33 +1442,38 @@ class _SubprocessProof:
                     continue
                 recv = wait_call.func.value  # type: ignore[attr-defined]
                 matched_recv = False
-                proc_names: set[str] = set()
+                proc_refs: set[tuple[str, str]] = set()
+                matching_stored: list[dict] = []
                 if isinstance(recv, ast.Name) and recv.id in linked_vars:
                     # Ensure recv was not reassigned to an unrelated expression before wait_call
-                    if not self._var_reassigned_unrelated(method, recv.id, wpos, all_val_c, all_direct):
+                    if not self._ref_reassigned_unrelated(method, ('name', recv.id), wpos, all_val_c, all_direct):
                         matched_recv = True
-                        proc_names = {recv.id}
-                elif _is_self_attr(recv) in all_direct:
-                    matched_recv = True
-                    proc_names = {f'self.{_is_self_attr(recv)}'}
-                if not matched_recv:
+                        proc_refs = {('name', recv.id)}
+                        matching_stored = [s for s in stored if not s['unknown']]
+                else:
+                    attr = _is_self_attr(recv)
+                    if attr is not None and attr in all_direct:
+                        if not self._ref_reassigned_unrelated(method, ('self', attr), wpos, all_val_c, all_direct):
+                            matched_recv = True
+                            proc_refs = {('self', attr)}
+                            matching_stored = [s for s in stored if not s['unknown'] and attr in s['direct_attrs']]
+                if not matched_recv or not matching_stored:
                     continue
 
-                # Determine aggregate pipe risk & validate env for every matching stored source
-                need_out = any(s['out_pipe'] for s in stored if not s['unknown'])
-                need_err = any(s['err_pipe'] for s in stored if not s['unknown'])
-                for s in stored:
-                    if not s['unknown']:
-                        self._validate_candidate_env(s['method'], s['root_sym'], s['pipe_syms'], s['unknown_pipes'])
-                if self._wait_is_protected(wait_call, self._direct_stmt_owner(wait_call), method, proc_names, need_out, need_err):
+                # Determine aggregate pipe risk & validate env for matching stored sources
+                need_out = any(s['out_pipe'] for s in matching_stored)
+                need_err = any(s['err_pipe'] for s in matching_stored)
+                for s in matching_stored:
+                    self._validate_candidate_env(s['method'], s['root_sym'], s['pipe_syms'], s['unknown_pipes'])
+                if self._wait_is_protected(wait_call, self._direct_stmt_owner(wait_call), method, proc_refs, need_out, need_err):
                     continue
                 seen_waits.add(wpos)
                 findings.append(self._make_finding(wait_call, 'same-class-popen-wait', need_out, need_err))
 
-    def _var_reassigned_unrelated(
+    def _ref_reassigned_unrelated(
         self,
         method: ast.FunctionDef | ast.AsyncFunctionDef,
-        name: str,
+        target_ref: tuple[str, str],
         before_pos: tuple[int, int],
         val_containers: set[str],
         direct_attrs: set[str],
@@ -1199,9 +1481,10 @@ class _SubprocessProof:
         for node in _scope_nodes(method):
             if _stmt_start_pos(node) >= before_pos:
                 continue
-            if isinstance(node, ast.Assign):
-                if any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
-                    rhs = node.value
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                for target, rhs in _assign_pairs(node):
+                    if _proc_ref(target) != target_ref or rhs is None:
+                        continue
                     if isinstance(rhs, ast.Subscript) and _is_self_attr(rhs.value) in val_containers:
                         continue
                     if isinstance(rhs, ast.Call) and isinstance(rhs.func, ast.Attribute) and _is_self_attr(rhs.func.value) in val_containers and rhs.func.attr in LOOKUP_CONTAINER_METHODS:
