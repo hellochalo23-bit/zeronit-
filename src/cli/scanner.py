@@ -769,9 +769,13 @@ class ZeroNitScanner:
                     all_raw_matches.extend(promoted)
                     continue
                 elif family == 'subprocess-pipe':
-                    from .subprocess_pipe_deadlock import analyze_file as analyze_subprocess
+                    from .subprocess_pipe_deadlock import analyze_file as analyze_subprocess, IncompleteSubprocessAnalysis
                     document = self.catalog['ca-6-subprocess-pipe-deadlock-python']
-                    promoted = analyze_subprocess(path, document, self._native_timeout())
+                    try:
+                        promoted = analyze_subprocess(path, document, self._native_timeout())
+                    except IncompleteSubprocessAnalysis as incomplete:
+                        all_raw_matches.extend(incomplete.findings)
+                        raise
                     all_raw_matches.extend(promoted)
                     continue
                 else:

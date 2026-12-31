@@ -39,6 +39,14 @@ LOOKUP_CONTAINER_METHODS = frozenset({'get', 'pop'})
 MAX_TRACE_DEPTH = 10
 
 
+class IncompleteSubprocessAnalysis(ValueError):
+    """Candidate-local uncertainty with findings verified against unchanged source."""
+
+    def __init__(self, reasons: list[str], findings: list[dict]):
+        super().__init__('; '.join(reasons))
+        self.findings = findings
+
+
 def _check_deadline(deadline: float) -> None:
     if time.monotonic() >= deadline:
         raise TimeoutError('subprocess pipe-deadlock verification deadline exceeded')
@@ -222,6 +230,7 @@ class _SubprocessProof:
         self.path = path
         self.raw = raw
         self.deadline = deadline
+        self.incomplete_reasons: set[str] = set()
         self.source = raw.decode('utf-8-sig')
         _check_deadline(deadline)
         with warnings.catch_warnings():
@@ -813,12 +822,60 @@ class _SubprocessProof:
             child, parent = parent, self.parents.get(parent)
         return False
 
+    def _timeout_bindings(self, scope: ast.AST, name: str) -> list[tuple[ast.AST, ast.expr | None]]:
+        """Inventory writes, including bindings without Assign syntax.
+
+        Only ordinary assignments have a value we model. Loop/with targets,
+        imports, captures, definitions and named expressions invalidate it.
+        """
+        events: dict[ast.AST, ast.expr | None] = {}
+        nodes = list(_scope_nodes(scope))
+        # Definitions bind their names, but their defaults/decorators also run
+        # in the enclosing scope and can contain assignment expressions.
+        for node in tuple(nodes):
+            headers = []
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                headers += list(node.args.defaults) + [value for value in node.args.kw_defaults if value is not None]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                headers += node.decorator_list
+            if isinstance(node, ast.ClassDef):
+                headers += node.bases + [keyword.value for keyword in node.keywords]
+            for header in headers:
+                nodes.extend(ast.walk(header))
+        for node in nodes:
+            _check_deadline(self.deadline)
+            if self._is_statically_unreachable(node, scope):
+                continue
+            if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, (ast.Store, ast.Del)):
+                site = self.parents.get(node)
+                while site is not None and not isinstance(site, ast.stmt):
+                    site = self.parents.get(site)
+                if site is None:
+                    continue
+                value = None
+                if isinstance(site, (ast.Assign, ast.AnnAssign)):
+                    value = next((rhs for target, rhs in _assign_pairs(site) if target is node), None)
+                events[site] = value
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
+                events[node] = None
+            elif isinstance(node, (ast.Import, ast.ImportFrom)) and _import_binds_root(node, name):
+                events[node] = None
+            elif isinstance(node, ast.ExceptHandler) and node.name == name:
+                events[node] = None
+            elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name == name:
+                events[node] = None
+            elif isinstance(node, ast.MatchMapping) and node.rest == name:
+                events[node] = None
+        return sorted(events.items(), key=lambda event: _stmt_start_pos(event[0]))
+
     def _classify_timeout_expr(
         self,
         expr: ast.expr,
         scope: ast.AST,
         before_node: ast.AST,
         visited: frozenset[str] = frozenset(),
+        *,
+        module_constant: bool = False,
     ) -> str:
         """Classify a timeout expression as 'finite', 'unbounded', or 'unresolved'."""
         try:
@@ -846,38 +903,32 @@ class _SubprocessProof:
             params = {a.arg for a in ast.walk(scope.args) if isinstance(a, ast.arg)}
             if name in params:
                 return 'unresolved'
+            symbol = self._table(scope).lookup(name)
+            if symbol.is_free() or symbol.is_nonlocal():
+                return 'unresolved'
+            if any(isinstance(node, ast.Nonlocal) and name in node.names and _node_contains(scope, node) for node in self.nodes):
+                return 'unresolved'
 
         before_pos = _stmt_start_pos(before_node)
         state = 'missing'
         bound_expr: ast.expr | None = None
         bound_stmt: ast.AST | None = None
-        stmts = [
-            n for n in _scope_nodes(scope)
-            if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete))
-        ]
-        stmts.sort(key=_stmt_start_pos)
-        for st in stmts:
+        bindings = self._timeout_bindings(scope, name)
+        # A function reads module globals at invocation, not at its source line.
+        # Without interprocedural execution-order proof, only an invariant name
+        # may supply a module constant; later/conditional writes invalidate it.
+        if module_constant and len(bindings) != 1:
+            return 'unresolved'
+        for st, rhs in bindings:
             if _stmt_start_pos(st) >= before_pos:
                 continue
-            if self._is_statically_unreachable(st, scope):
-                continue
-            if isinstance(st, ast.Delete):
-                if any(isinstance(t, ast.Name) and t.id == name for t in st.targets):
-                    state, bound_expr, bound_stmt = 'unresolved', None, None
-                continue
-            if isinstance(st, ast.AugAssign):
-                if isinstance(st.target, ast.Name) and st.target.id == name:
-                    state, bound_expr, bound_stmt = 'unresolved', None, None
-                continue
-            for target, rhs in _assign_pairs(st):
-                if isinstance(target, ast.Name) and target.id == name:
-                    if self._guaranteed_before(st, scope, before_node) and rhs is not None:
-                        state, bound_expr, bound_stmt = 'bound', rhs, st
-                    else:
-                        state, bound_expr, bound_stmt = 'unresolved', None, None
+            if self._guaranteed_before(st, scope, before_node) and rhs is not None:
+                state, bound_expr, bound_stmt = 'bound', rhs, st
+            else:
+                state, bound_expr, bound_stmt = 'unresolved', None, None
 
         if state == 'bound' and bound_expr is not None and bound_stmt is not None:
-            return self._classify_timeout_expr(bound_expr, scope, bound_stmt, visited | {name})
+            return self._classify_timeout_expr(bound_expr, scope, bound_stmt, visited | {name}, module_constant=module_constant)
         if state == 'unresolved':
             return 'unresolved'
 
@@ -890,7 +941,7 @@ class _SubprocessProof:
                 for fn in self.nodes
             )
             if not local_bound and not global_mut:
-                return self._classify_timeout_expr(expr, self.tree, before_node, visited)
+                return self._classify_timeout_expr(expr, self.tree, before_node, visited, module_constant=True)
         return 'unresolved'
 
     def _classify_wait_timeout(self, wait_call: ast.Call, owner_scope: ast.AST) -> str:
@@ -1036,7 +1087,7 @@ class _SubprocessProof:
         need_stderr: bool,
         *,
         after_pos: tuple[int, int] | None = None,
-    ) -> bool:
+    ) -> bool | None:
         """Check communicate(), finite-timeout TimeoutExpired+communicate(), pre-wait drain/close, or concurrent reader."""
         nodes = sorted(_scope_nodes(owner_scope), key=_stmt_start_pos)
         wait_pos = _stmt_start_pos(wait_call)
@@ -1204,7 +1255,8 @@ class _SubprocessProof:
                                 and self._guaranteed_before(sub, handler, None)
                             ):
                                 if timeout_state == 'unresolved':
-                                    raise ValueError('subprocess wait() timeout cannot be proven finite')
+                                    self.incomplete_reasons.add('subprocess wait() timeout cannot be proven finite')
+                                    return None
                                 return True
                 cur = self.parents.get(cur)
 
@@ -1452,7 +1504,7 @@ class _SubprocessProof:
                     entry['out_pipe'],
                     entry['err_pipe'],
                     after_pos=entry['end'],
-                ):
+                ) is not False:
                     continue
                 seen_waits.add(wpos)
                 findings.append(self._make_finding(wait_call, 'same-function-popen-wait', entry['out_pipe'], entry['err_pipe']))
@@ -1603,7 +1655,7 @@ class _SubprocessProof:
                 need_err = any(s['err_pipe'] for s in matching_stored)
                 for s in matching_stored:
                     self._validate_candidate_env(s['method'], s['root_sym'], s['pipe_syms'], s['unknown_pipes'])
-                if self._wait_is_protected(wait_call, self._direct_stmt_owner(wait_call), method, proc_refs, need_out, need_err):
+                if self._wait_is_protected(wait_call, self._direct_stmt_owner(wait_call), method, proc_refs, need_out, need_err) is not False:
                     continue
                 seen_waits.add(wpos)
                 findings.append(self._make_finding(wait_call, 'same-class-popen-wait', need_out, need_err))
@@ -1700,6 +1752,8 @@ def analyze_file(path: Path, document: dict, timeout: float) -> list[dict]:
     _check_deadline(deadline)
     for item in found:
         item['message'] = document.get('founderImpact', 'Subprocess PIPE wait() deadlock')
+    if proof.incomplete_reasons:
+        raise IncompleteSubprocessAnalysis(sorted(proof.incomplete_reasons), found)
     return found
 
 
