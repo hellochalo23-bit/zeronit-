@@ -152,6 +152,75 @@ class SubprocessPipeDeadlockImpl(unittest.TestCase):
         res = self.scan(src)
         self.assertTrue(res.clean, res.error_message or res.matches)
 
+    def test_ineffective_draining_does_not_hide_wait(self):
+        prefix = ('import subprocess, threading, selectors\n'
+                  'p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n')
+        cases = {
+            'registered_only': 'sel = selectors.DefaultSelector()\nsel.register(p.stdout, selectors.EVENT_READ)\n',
+            'unstarted_thread': 't = threading.Thread(target=p.stdout.read)\n',
+            'unstarted_lambda': 't = threading.Thread(target=lambda s: s.read(), args=(p.stdout,))\n',
+            'started_bounded_reader': 't = threading.Thread(target=p.stdout.read, args=(1,))\nt.start()\n',
+            'started_keyword_bounded_reader': 't = threading.Thread(target=p.stdout.read, kwargs={"size": 1})\nt.start()\n',
+            'bounded_read': 'p.stdout.read(1)\n',
+            'one_line': 'p.stdout.readline()\n',
+            'bounded_lines': 'p.stdout.readlines(1)\n',
+            'read1': 'p.stdout.read1()\n',
+            'unreachable': 'if False:\n    p.communicate()\n',
+            'conditional': 'if drain:\n    p.communicate()\n',
+            'short_circuit': 'drain and p.communicate()\n',
+            'conditional_start': 't = threading.Thread(target=p.stdout.read)\nif drain:\n    t.start()\n',
+            'early_break': 'for line in p.stdout:\n    break\n',
+        }
+        for label, before in cases.items():
+            with self.subTest(label=label):
+                result = self.scan(prefix + before + 'p.wait()\n')
+                self.assertFalse(result.has_error, result.error_message)
+                self.assertEqual([m.rule_id for m in result.matches], [RULE_ID])
+
+    def test_concurrent_reader_must_cover_each_pipe(self):
+        prefix = ('import subprocess, threading\n'
+                  'p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n'
+                  't = threading.Thread(target=p.stdout.read)\nt.start()\n')
+        broken = self.scan(prefix + 'p.wait()\n')
+        self.assertEqual([m.rule_id for m in broken.matches], [RULE_ID])
+        clean = self.scan(prefix + 'u = threading.Thread(target=p.stderr.read)\nu.start()\np.wait()\n')
+        self.assertTrue(clean.clean, clean.error_message or clean.matches)
+
+    def test_complete_read_forms_remain_clean(self):
+        prefix = 'import subprocess\np = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n'
+        for drain in ('p.stdout.read()', 'p.stdout.read(-1)', 'p.stdout.readlines()',
+                      'p.stdout.close()', 'p.communicate()',
+                      'while p.stdout.readline():\n    pass',
+                      'for line in p.stdout:\n    pass',
+                      'if flag:\n    p.communicate()\nelse:\n    p.communicate()',
+                      'if flag:\n    p.stdout.read()\nelse:\n    p.stdout.close()'):
+            with self.subTest(drain=drain):
+                result = self.scan(prefix + drain + '\np.wait()\n')
+                self.assertTrue(result.clean, result.error_message or result.matches)
+
+    def test_ineffective_drain_runtime_and_repair(self):
+        prefix = (
+            'import subprocess, sys, threading, selectors\n'
+            'p = subprocess.Popen([sys.executable, "-c", '
+            '"import sys; sys.stdout.buffer.write(b\'x\'*200000)"], stdout=subprocess.PIPE)\n'
+        )
+        cases = (
+            'sel = selectors.DefaultSelector()\nsel.register(p.stdout, selectors.EVENT_READ)\n',
+            't = threading.Thread(target=p.stdout.read)\n',
+            'p.stdout.read(1)\n',
+            'if False:\n    p.communicate()\n',
+        )
+        for before in cases:
+            with self.subTest(before=before):
+                result = run_captured([sys.executable, '-B', '-c', prefix + before + 'p.wait()'], timeout=2)
+                self.assertTrue(result.timed_out, result.stderr)
+                self.assertIsNone(result.cleanup_error)
+        repaired = prefix + 'out, err = p.communicate()\nassert len(out) == 200000 and p.returncode == 0\n'
+        result = run_captured([sys.executable, '-B', '-c', repaired], timeout=10)
+        self.assertFalse(result.timed_out)
+        self.assertIsNone(result.cleanup_error)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_source_change_budget_and_timeout_are_incomplete(self):
         sample = (
             "import subprocess\n"

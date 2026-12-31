@@ -32,8 +32,6 @@ from .ownership_limits import MAX_SOURCE
 RULE_ID = 'ca-6-subprocess-pipe-deadlock-python'
 SCOPES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 DYNAMIC_CALLS = frozenset({'eval', 'exec', 'globals', 'locals', '__import__'})
-DRAIN_METHODS = frozenset({'read', 'readline', 'readlines', 'read1', 'readinto', 'close'})
-CONCURRENT_READERS = frozenset({'Thread', 'ThreadPoolExecutor', 'select', 'DefaultSelector', 'poll', 'epoll', 'kqueue', 'copyfileobj'})
 TIMEOUT_EXC_NAMES = frozenset({'TimeoutExpired', 'Exception', 'BaseException'})
 STORE_CONTAINER_METHODS = frozenset({'register', 'append', 'add', 'extend', 'insert', 'setdefault', 'update'})
 LOOKUP_CONTAINER_METHODS = frozenset({'get', 'pop'})
@@ -614,6 +612,77 @@ class _SubprocessProof:
                 err_p = err_p or e
         return out_p, err_p, pipe_syms, unknown_pipes
 
+    def _guaranteed_before(self, node: ast.AST, scope: ast.AST, wait: ast.AST | None) -> bool:
+        """Only effects on every path reaching wait can certify protection.
+
+        A call's textual position alone says nothing about conditional execution.
+        Loops are handled separately by the bounded EOF-drain recognizer.
+        """
+        if wait is not None and not _is_before(node, wait) and not (
+            isinstance(node, ast.With) and _node_contains(node, wait)
+        ):
+            return False
+        child = node
+        parent = self.parents.get(child)
+        while parent is not None and parent is not scope:
+            if isinstance(parent, (ast.BoolOp, ast.IfExp, ast.comprehension, *SCOPES)):
+                return False
+            if isinstance(parent, (ast.For, ast.AsyncFor, ast.While, ast.Try, ast.ExceptHandler, ast.Match)):
+                if wait is None or not _node_contains(parent, wait):
+                    return False
+            if isinstance(parent, ast.If):
+                node_branch = 'body' if child in parent.body else 'orelse' if child in parent.orelse else 'test'
+                if isinstance(parent.test, ast.Constant):
+                    taken = 'body' if bool(parent.test.value) else 'orelse'
+                    if node_branch not in (taken, 'test'):
+                        return False
+                elif wait is None:
+                    return False
+                else:
+                    branch = getattr(parent, node_branch, [])
+                    if node_branch != 'test' and not any(_node_contains(stmt, wait) for stmt in branch):
+                        # A single unconditional effect in BOTH arms also
+                        # dominates a later wait (read and close are equivalent
+                        # for the purpose of removing pipe backpressure).
+                        def effect(statements):
+                            if len(statements) != 1 or not isinstance(statements[0], (ast.Expr, ast.Assign)):
+                                return None
+                            call = statements[0].value
+                            if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+                                return None
+                            if call.func.attr == 'communicate':
+                                kind = 'communicate'
+                            elif self._complete_read(call):
+                                kind = 'drain'
+                            else:
+                                return None
+                            return kind, ast.dump(call.func.value)
+
+                        left, right = effect(parent.body), effect(parent.orelse)
+                        if left is None or left != right:
+                            return False
+            child, parent = parent, self.parents.get(parent)
+        return parent is scope
+
+    @staticmethod
+    def _complete_read(call: ast.Call) -> bool:
+        if not isinstance(call.func, ast.Attribute):
+            return False
+        if call.func.attr == 'close':
+            return not call.args and not call.keywords
+        if call.func.attr not in ('read', 'readlines'):
+            return False
+        if not call.args and not call.keywords:
+            return True
+        values = list(call.args) + [kw.value for kw in call.keywords if kw.arg in ('size', 'hint')]
+        if len(values) != 1 or len(call.args) + len(call.keywords) != 1:
+            return False
+        try:
+            value = ast.literal_eval(values[0])
+        except (ValueError, TypeError):
+            return False
+        return type(value) is int and value < 0
+
     def _wait_is_protected(
         self,
         wait_call: ast.Call,
@@ -654,163 +723,154 @@ class _SubprocessProof:
                                     and sub.func.attr == 'communicate'
                                     and isinstance(sub.func.value, ast.Name)
                                     and sub.func.value.id in proc_names
+                                    and self._guaranteed_before(sub, handler, None)
                                 ):
                                     return True
                 cur = self.parents.get(cur)
 
-        # Gather local aliases of `<proc>.stdout` and `<proc>.stderr`, plus executor/selector instances
-        out_aliases: set[str] = set()
-        err_aliases: set[str] = set()
-        executor_vars: set[str] = set()
-        selector_vars: set[str] = set()
-        for node in _scope_nodes(owner_scope):
+        nodes = sorted(_scope_nodes(owner_scope), key=_stmt_start_pos)
+        aliases: dict[str, str] = {}
+        threads: dict[str, set[str]] = {}
+        executors: set[str] = set()
+        drained: set[str] = set()
+        required = {stream for stream, needed in (('stdout', need_stdout), ('stderr', need_stderr)) if needed}
+
+        def stream(expr):
+            if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+                if expr.value.id in proc_names and expr.attr in ('stdout', 'stderr'):
+                    return expr.attr
+            return aliases.get(expr.id) if isinstance(expr, ast.Name) else None
+
+        def reader(target, args=(), keywords=()):
+            if isinstance(target, ast.Attribute) and self._complete_read(
+                ast.Call(func=target, args=list(args), keywords=list(keywords))
+            ):
+                found = stream(target.value)
+                return {found} if found else set()
+            return set()
+
+        def call_name(call):
+            return call.func.id if isinstance(call.func, ast.Name) else call.func.attr if isinstance(call.func, ast.Attribute) else ''
+
+        for node in nodes:
+            _check_deadline(self.deadline)
+            if not self._guaranteed_before(node, owner_scope, wait_call):
+                continue
             if isinstance(node, ast.Assign):
-                if isinstance(node.value, ast.Attribute) and isinstance(node.value.value, ast.Name):
-                    if node.value.value.id in proc_names:
-                        for t in node.targets:
-                            if isinstance(t, ast.Name):
-                                if node.value.attr == 'stdout':
-                                    out_aliases.add(t.id)
-                                elif node.value.attr == 'stderr':
-                                    err_aliases.add(t.id)
-                elif isinstance(node.value, ast.Call):
-                    ctor = (
-                        node.value.func.id if isinstance(node.value.func, ast.Name)
-                        else node.value.func.attr if isinstance(node.value.func, ast.Attribute)
-                        else None
-                    )
-                    if ctor == 'ThreadPoolExecutor':
-                        for t in node.targets:
-                            if isinstance(t, ast.Name):
-                                executor_vars.add(t.id)
-                    elif ctor in ('DefaultSelector', 'SelectSelector', 'PollSelector', 'EpollSelector', 'KqueueSelector'):
-                        for t in node.targets:
-                            if isinstance(t, ast.Name):
-                                selector_vars.add(t.id)
+                for target in node.targets:
+                    if not isinstance(target, ast.Name):
+                        continue
+                    aliases.pop(target.id, None)
+                    threads.pop(target.id, None)
+                    executors.discard(target.id)
+                    found = stream(node.value)
+                    if found:
+                        aliases[target.id] = found
+                    if isinstance(node.value, ast.Call):
+                        name = call_name(node.value)
+                        if name == 'Thread':
+                            target_fn = next((kw.value for kw in node.value.keywords if kw.arg == 'target'), None)
+                            args = next((kw.value for kw in node.value.keywords if kw.arg == 'args'), ast.Tuple(elts=[]))
+                            kwargs = next((kw.value for kw in node.value.keywords if kw.arg == 'kwargs'), ast.Dict(keys=[], values=[]))
+                            if (isinstance(args, (ast.Tuple, ast.List)) and isinstance(kwargs, ast.Dict)
+                                    and all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in kwargs.keys)):
+                                keywords = [ast.keyword(arg=key.value, value=value) for key, value in zip(kwargs.keys, kwargs.values)]
+                                threads[target.id] = reader(target_fn, args.elts, keywords)
+                        elif name == 'ThreadPoolExecutor':
+                            executors.add(target.id)
             elif isinstance(node, ast.With):
                 for item in node.items:
                     if isinstance(item.context_expr, ast.Call) and isinstance(item.optional_vars, ast.Name):
-                        ctor = (
-                            item.context_expr.func.id if isinstance(item.context_expr.func, ast.Name)
-                            else item.context_expr.func.attr if isinstance(item.context_expr.func, ast.Attribute)
-                            else None
-                        )
-                        if ctor == 'ThreadPoolExecutor':
-                            executor_vars.add(item.optional_vars.id)
-                        elif ctor in ('DefaultSelector', 'SelectSelector', 'PollSelector', 'EpollSelector', 'KqueueSelector'):
-                            selector_vars.add(item.optional_vars.id)
-
-        def _refs_stream(expr: ast.expr, stream: str) -> bool:
-            if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
-                if expr.value.id in proc_names and expr.attr == stream:
+                        if call_name(item.context_expr) == 'ThreadPoolExecutor':
+                            executors.add(item.optional_vars.id)
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                recv = node.func.value
+                if node.func.attr == 'communicate' and isinstance(recv, ast.Name) and recv.id in proc_names:
                     return True
-            if isinstance(expr, ast.Name):
-                if stream == 'stdout' and expr.id in out_aliases:
-                    return True
-                if stream == 'stderr' and expr.id in err_aliases:
-                    return True
-            return False
+                if self._complete_read(node):
+                    found = stream(recv)
+                    if found:
+                        drained.add(found)
+                if isinstance(recv, ast.Name):
+                    if node.func.attr == 'start':
+                        drained.update(threads.get(recv.id, set()))
+                    elif node.func.attr == 'submit' and recv.id in executors and len(node.args) == 1 and not node.keywords:
+                        drained.update(reader(node.args[0]))
+            elif isinstance(node, (ast.For, ast.While)):
+                drained.update(self._eof_loop_streams(node, stream))
+        return required <= drained
 
-        def _refs_proc_or_stream(expr: ast.expr) -> bool:
-            if isinstance(expr, ast.Name) and expr.id in proc_names:
-                return True
-            return _refs_stream(expr, 'stdout') or _refs_stream(expr, 'stderr')
+    def _eof_loop_streams(self, loop: ast.For | ast.While, stream) -> set[str]:
+        """Recognize complete iteration and the two bounded selector EOF idioms.
 
-        out_drained = not need_stdout
-        err_drained = not need_stderr
-        concurrent_drain = False
-        has_communicate = False
-
-        for node in _scope_nodes(owner_scope):
-            # Ignore statements strictly AFTER wait_call (post-wait draining does not prevent deadlock!)
-            if _stmt_start_pos(node) >= _stmt_end_pos(wait_call):
-                continue
-
-            if isinstance(node, ast.Call):
-                # `proc.communicate(...)` before wait
-                if (
-                    isinstance(node.func, ast.Attribute)
-                    and node.func.attr == 'communicate'
-                    and isinstance(node.func.value, ast.Name)
-                    and node.func.value.id in proc_names
-                ):
-                    has_communicate = True
-                # Direct drain/close: `proc.stdout.read()` / `out.close()`
-                if isinstance(node.func, ast.Attribute) and node.func.attr in DRAIN_METHODS:
-                    if _refs_stream(node.func.value, 'stdout'):
-                        out_drained = True
-                    if _refs_stream(node.func.value, 'stderr'):
-                        err_drained = True
-                # Concurrent readers: `Thread(target=..., args=(proc.stdout,))`, `select(...)`, `copyfileobj(...)`
-                callee_name = (
-                    node.func.id if isinstance(node.func, ast.Name)
-                    else node.func.attr if isinstance(node.func, ast.Attribute)
-                    else None
-                )
-                if callee_name in CONCURRENT_READERS:
-                    all_sub = [*node.args, *(kw.value for kw in node.keywords)]
-                    for arg in all_sub:
-                        for sub in ast.walk(arg):
-                            if isinstance(sub, ast.expr) and _refs_proc_or_stream(sub):
-                                if callee_name == 'copyfileobj':
-                                    if _refs_stream(sub, 'stdout'):
-                                        out_drained = True
-                                    if _refs_stream(sub, 'stderr'):
-                                        err_drained = True
-                                else:
-                                    concurrent_drain = True
-                # `pool.submit(proc.stdout.read)` / `sel.register(proc.stdout, ...)`
-                if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-                    recv_name = node.func.value.id
-                    if (
-                        (recv_name in executor_vars and node.func.attr == 'submit')
-                        or (recv_name in selector_vars and node.func.attr == 'register')
-                    ):
-                        all_sub = [*node.args, *(kw.value for kw in node.keywords)]
-                        for arg in all_sub:
-                            for sub in ast.walk(arg):
-                                if isinstance(sub, ast.expr) and _refs_proc_or_stream(sub):
-                                    concurrent_drain = True
-            elif isinstance(node, (ast.For, ast.AsyncFor)):
-                if _refs_stream(node.iter, 'stdout'):
-                    out_drained = True
-                if _refs_stream(node.iter, 'stderr'):
-                    err_drained = True
-
-        if has_communicate or concurrent_drain:
-            return True
-        if out_drained and err_drained:
-            return True
-
-        # Check enclosing `if`/`with` selector patterns or `Thread` started referencing a local helper closure
-        for node in _scope_nodes(owner_scope):
-            if _stmt_start_pos(node) >= _stmt_end_pos(wait_call):
-                continue
-            if isinstance(node, ast.Call):
-                callee_name = (
-                    node.func.id if isinstance(node.func, ast.Name)
-                    else node.func.attr if isinstance(node.func, ast.Attribute)
-                    else None
-                )
-                if callee_name in ('Thread', 'ThreadPoolExecutor'):
-                    # Check if a nested function target closes over `proc_names`
-                    for kw in node.keywords:
-                        if kw.arg == 'target' and isinstance(kw.value, ast.Name):
-                            if self._nested_fn_reads_proc(owner_scope, kw.value.id, proc_names):
-                                return True
-                    if node.args and isinstance(node.args[0], ast.Name):
-                        if self._nested_fn_reads_proc(owner_scope, node.args[0].id, proc_names):
-                            return True
-        return False
-
-    def _nested_fn_reads_proc(self, owner_scope: ast.AST, fn_name: str, proc_names: set[str]) -> bool:
-        for node in _scope_nodes(owner_scope):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == fn_name:
-                for sub in ast.walk(node):
-                    if isinstance(sub, ast.Attribute) and sub.attr in ('stdout', 'stderr'):
-                        if isinstance(sub.value, ast.Name) and sub.value.id in proc_names:
-                            return True
-        return False
+        Registration/readiness is not consumption; bounded reads only count in
+        a loop whose sole exit is EOF. Unknown loop bodies remain unproven.
+        """
+        if loop.orelse:
+            return set()
+        if isinstance(loop, ast.For):
+            found = stream(loop.iter)
+            if found and all(isinstance(stmt, ast.Pass) for stmt in loop.body):
+                return {found}
+            return set()
+        if isinstance(loop.test, ast.Call) and isinstance(loop.test.func, ast.Attribute):
+            if loop.test.func.attr == 'readline' and not loop.test.args and not loop.test.keywords:
+                found = stream(loop.test.func.value)
+                if found and all(isinstance(stmt, ast.Pass) for stmt in loop.body):
+                    return {found}
+        # Canonical select loop: read until the EOF test, with no other exit.
+        if isinstance(loop.test, ast.Constant) and loop.test.value is True and len(loop.body) == 2:
+            ready, consume = loop.body
+            if (isinstance(ready, ast.Assign) and isinstance(ready.value, ast.Call)
+                    and isinstance(ready.value.func, ast.Attribute) and ready.value.func.attr == 'select'
+                    and ready.value.args and isinstance(ready.value.args[0], ast.List)
+                    and len(ready.value.args[0].elts) == 1 and isinstance(consume, ast.If)
+                    and not consume.orelse and len(consume.body) == 2):
+                read, stop = consume.body
+                if (isinstance(read, ast.Assign) and len(read.targets) == 1 and isinstance(read.targets[0], ast.Name)
+                        and isinstance(read.value, ast.Call) and isinstance(read.value.func, ast.Attribute)
+                        and read.value.func.attr == 'read' and isinstance(stop, ast.If) and not stop.orelse
+                        and isinstance(stop.test, ast.UnaryOp) and isinstance(stop.test.op, ast.Not)
+                        and isinstance(stop.test.operand, ast.Name) and stop.test.operand.id == read.targets[0].id
+                        and len(stop.body) == 1 and isinstance(stop.body[0], ast.Break)):
+                    found = stream(read.value.func.value)
+                    if found and stream(ready.value.args[0].elts[0]) == found:
+                        return {found}
+        # Selector map loop: consume each selected stream and unregister at EOF.
+        if (isinstance(loop.test, ast.Call) and isinstance(loop.test.func, ast.Attribute)
+                and loop.test.func.attr == 'get_map' and isinstance(loop.test.func.value, ast.Name)
+                and len(loop.body) == 1 and isinstance(loop.body[0], ast.For)):
+            selector = loop.test.func.value.id
+            inner = loop.body[0]
+            if (isinstance(inner.iter, ast.Call) and isinstance(inner.iter.func, ast.Attribute)
+                    and isinstance(inner.iter.func.value, ast.Name) and inner.iter.func.value.id == selector
+                    and inner.iter.func.attr == 'select' and len(inner.body) == 1
+                    and isinstance(inner.target, ast.Tuple) and isinstance(inner.target.elts[0], ast.Name)):
+                check = inner.body[0]
+                key = inner.target.elts[0].id
+                def fileobj(expr):
+                    return (isinstance(expr, ast.Attribute) and expr.attr == 'fileobj'
+                            and isinstance(expr.value, ast.Name) and expr.value.id == key)
+                if (isinstance(check, ast.If) and not check.orelse and isinstance(check.test, ast.UnaryOp)
+                        and isinstance(check.test.op, ast.Not) and isinstance(check.test.operand, ast.Call)
+                        and isinstance(check.test.operand.func, ast.Attribute) and check.test.operand.func.attr == 'read'
+                        and fileobj(check.test.operand.func.value) and len(check.body) == 1
+                        and isinstance(check.body[0], ast.Expr) and isinstance(check.body[0].value, ast.Call)):
+                    unregister = check.body[0].value
+                    if (isinstance(unregister.func, ast.Attribute) and unregister.func.attr == 'unregister'
+                            and isinstance(unregister.func.value, ast.Name) and unregister.func.value.id == selector
+                            and len(unregister.args) == 1 and fileobj(unregister.args[0])):
+                        # Only registrations guaranteed before this complete loop participate.
+                        found = set()
+                        scope = self._owner_scope(loop)
+                        for prior in _scope_nodes(scope):
+                            if (isinstance(prior, ast.Call) and self._guaranteed_before(prior, scope, loop)
+                                    and isinstance(prior.func, ast.Attribute) and prior.func.attr == 'register'
+                                    and isinstance(prior.func.value, ast.Name) and prior.func.value.id == selector
+                                    and prior.args and stream(prior.args[0])):
+                                found.add(stream(prior.args[0]))
+                        return found
+        return set()
 
     def _direct_stmt_owner(self, node: ast.AST) -> ast.AST:
         cur = node
