@@ -161,6 +161,48 @@ class SubprocessPipeDeadlockPR9RepairTests(unittest.TestCase):
                 "    pool.submit(p.stdout.read)\n"
                 "    p.wait()\n"
             ),
+            "mutated_thread_class_start": (
+                "import subprocess, threading\n"
+                "threading.Thread.start = lambda self: None\n"
+                "p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+                "t = threading.Thread(target=p.stdout.read)\n"
+                "t.start()\n"
+                "p.wait()\n"
+            ),
+            "mutated_thread_alias_class_start": (
+                "import subprocess\n"
+                "from threading import Thread as StdThread\n"
+                "StdThread.start = lambda self: None\n"
+                "p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+                "t = StdThread(target=p.stdout.read)\n"
+                "t.start()\n"
+                "p.wait()\n"
+            ),
+            "mutated_executor_class_submit": (
+                "import subprocess, concurrent.futures\n"
+                "concurrent.futures.ThreadPoolExecutor.submit = lambda self, fn: None\n"
+                "p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+                "pool = concurrent.futures.ThreadPoolExecutor()\n"
+                "pool.submit(p.stdout.read)\n"
+                "p.wait()\n"
+            ),
+            "mutated_executor_alias_class_submit": (
+                "import subprocess\n"
+                "from concurrent.futures import ThreadPoolExecutor as Pool\n"
+                "Pool.submit = lambda self, fn: None\n"
+                "p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+                "with Pool() as pool:\n"
+                "    pool.submit(p.stdout.read)\n"
+                "    p.wait()\n"
+            ),
+            "deleted_thread_class_start": (
+                "import subprocess, threading\n"
+                "del threading.Thread.start\n"
+                "p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+                "t = threading.Thread(target=p.stdout.read)\n"
+                "t.start()\n"
+                "p.wait()\n"
+            ),
             "thread_start_overwritten": (
                 "import subprocess, threading\n"
                 "p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
@@ -305,45 +347,95 @@ class SubprocessPipeDeadlockPR9RepairTests(unittest.TestCase):
     # ------------------------------------------------------------------
 
     def test_unbounded_and_unresolved_timeouts_do_not_protect_wait(self):
-        cases = {
-            "keyword_none": "p.wait(timeout=None)",
-            "positional_none": "p.wait(None)",
-            "float_inf_kw": "p.wait(timeout=float('inf'))",
-            "float_nan_kw": "p.wait(timeout=float('nan'))",
-            "float_inf_pos": "p.wait(float('inf'))",
-            "negative_timeout": "p.wait(timeout=-1)",
-            "bool_true_timeout": "p.wait(timeout=True)",
-            "bool_false_timeout": "p.wait(timeout=False)",
-            "dynamic_variable_kw": "p.wait(timeout=limit)",
-            "dynamic_variable_pos": "p.wait(limit)",
-            "dynamic_call_kw": "p.wait(timeout=get_limit())",
-            "conflicting_pos_and_kw": "p.wait(5, timeout=None)",
-            "star_kwargs_present": "p.wait(timeout=5, **opts)",
+        unbounded_cases = {
+            "keyword_none": ("", "p.wait(timeout=None)"),
+            "positional_none": ("", "p.wait(None)"),
+            "local_none_var": ("    t = None\n", "p.wait(timeout=t)"),
+            "rebound_to_none": ("    t = 0.5\n    t = None\n", "p.wait(timeout=t)"),
+            "float_inf_kw": ("", "p.wait(timeout=float('inf'))"),
+            "float_nan_kw": ("", "p.wait(timeout=float('nan'))"),
+            "float_inf_pos": ("", "p.wait(float('inf'))"),
+            "negative_timeout": ("", "p.wait(timeout=-1)"),
+            "bool_true_timeout": ("", "p.wait(timeout=True)"),
+            "bool_false_timeout": ("", "p.wait(timeout=False)"),
         }
-        for label, call in cases.items():
+        for label, setup, call in ((k, v[0], v[1]) for k, v in unbounded_cases.items()):
             source = (
                 "import subprocess\n"
-                "def f(cmd, limit, get_limit, opts):\n"
+                "def f(cmd):\n"
                 "    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n"
+                f"{setup}"
                 "    try:\n"
                 f"        {call}\n"
                 "    except subprocess.TimeoutExpired:\n"
                 "        p.communicate()\n"
             )
-            with self.subTest(case=label):
+            with self.subTest(unbounded=label):
                 self.assert_single_ca6(self.scan(source), label)
+
+        unresolved_cases = {
+            "dynamic_variable_kw": ("", "p.wait(timeout=limit)"),
+            "dynamic_variable_pos": ("", "p.wait(limit)"),
+            "dynamic_call_kw": ("", "p.wait(timeout=get_limit())"),
+            "conditional_timeout_binding": ("    if flag:\n        t = 0.5\n    else:\n        t = None\n", "p.wait(timeout=t)"),
+            "conflicting_pos_and_kw": ("", "p.wait(5, timeout=None)"),
+            "star_kwargs_present": ("", "p.wait(timeout=5, **opts)"),
+        }
+        for label, setup, call in ((k, v[0], v[1]) for k, v in unresolved_cases.items()):
+            source = (
+                "import subprocess\n"
+                "def f(cmd, limit, get_limit, opts, flag):\n"
+                "    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n"
+                f"{setup}"
+                "    try:\n"
+                f"        {call}\n"
+                "    except subprocess.TimeoutExpired:\n"
+                "        p.communicate()\n"
+            )
+            with self.subTest(unresolved=label):
+                res = self.scan(source)
+                self.assertTrue(res.has_error, f"{label}: expected incomplete scan for unresolved timeout")
+                self.assertEqual(res.exit_code, 2, label)
+                self.assertFalse(res.clean, label)
+                self.assertEqual([m for m in res.matches if m.rule_id == RULE_ID], [], label)
+
+        # Unresolved timeout must still retain independent genuine findings.
+        partial_src = (
+            "import subprocess\n"
+            "def collect(item, bucket=[]):\n"
+            "    bucket.append(item)\n"
+            "    return bucket\n"
+            "def f(cmd, limit):\n"
+            "    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+            "    try:\n"
+            "        p.wait(timeout=limit)\n"
+            "    except subprocess.TimeoutExpired:\n"
+            "        p.communicate()\n"
+        )
+        partial_res = self.scan(partial_src)
+        self.assertTrue(partial_res.has_error)
+        self.assertEqual(partial_res.exit_code, 2)
+        self.assertEqual([m for m in partial_res.matches if m.rule_id == RULE_ID], [])
+        self.assertTrue(any(m.rule_id == "logic-1-python" for m in partial_res.matches))
 
     def test_proven_finite_timeouts_with_timeout_handler_remain_clean(self):
         cases = {
-            "keyword_int": "p.wait(timeout=5)",
-            "keyword_float": "p.wait(timeout=0.5)",
-            "keyword_zero": "p.wait(timeout=0)",
-            "positional_int": "p.wait(5)",
-            "positional_float": "p.wait(0.25)",
-            "positional_zero": "p.wait(0)",
+            "keyword_int": ("", "p.wait(timeout=5)"),
+            "keyword_float": ("", "p.wait(timeout=0.5)"),
+            "keyword_zero": ("", "p.wait(timeout=0)"),
+            "positional_int": ("", "p.wait(5)"),
+            "positional_float": ("", "p.wait(0.25)"),
+            "positional_zero": ("", "p.wait(0)"),
+            "local_finite_timeout_kw": ("    timeout = 0.01\n", "p.wait(timeout=timeout)"),
+            "local_finite_timeout_pos": ("    timeout = 0.01\n", "p.wait(timeout)"),
+            "local_rebound_to_finite": ("    timeout = None\n    timeout = 0.05\n", "p.wait(timeout=timeout)"),
+            "local_finite_with_unreachable_overwrite": (
+                "    timeout = 0.01\n    if False:\n        timeout = None\n",
+                "p.wait(timeout=timeout)",
+            ),
             "self_attr_finite_timeout": None,
         }
-        for label, call in cases.items():
+        for label, spec in cases.items():
             if label == "self_attr_finite_timeout":
                 source = (
                     "import subprocess\n"
@@ -356,10 +448,12 @@ class SubprocessPipeDeadlockPR9RepairTests(unittest.TestCase):
                     "            self.p.communicate()\n"
                 )
             else:
+                setup, call = spec
                 source = (
                     "import subprocess\n"
                     "def f(cmd):\n"
                     "    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+                    f"{setup}"
                     "    try:\n"
                     f"        {call}\n"
                     "    except subprocess.TimeoutExpired:\n"
@@ -497,6 +591,25 @@ class SubprocessPipeDeadlockPR9RepairTests(unittest.TestCase):
                 "q = p\n"
                 "p.communicate()\n"
                 "q.wait()\n"
+            ),
+            "unreachable_alias_overwrite_preserves_protection": (
+                "import subprocess\n"
+                "p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+                "q = p\n"
+                "if False:\n"
+                "    q = object()\n"
+                "q.communicate()\n"
+                "p.wait()\n"
+            ),
+            "unreachable_else_alias_overwrite_preserves_protection": (
+                "import subprocess\n"
+                "p = subprocess.Popen(cmd, stdout=subprocess.PIPE)\n"
+                "if True:\n"
+                "    q = p\n"
+                "else:\n"
+                "    q = object()\n"
+                "q.communicate()\n"
+                "p.wait()\n"
             ),
         }
         for label, source in clean_cases.items():
@@ -677,6 +790,42 @@ class SubprocessPipeDeadlockPR9RepairTests(unittest.TestCase):
                 + "        self.p.wait()\n"
                 + "        assert self.p.returncode == 0 and len(out) == 200000\n"
                 + "Runner().run()\n",
+                0,
+                False,
+            ),
+            (
+                "mutated_thread_class_start",
+                "import subprocess, sys, threading\n"
+                "threading.Thread.start = lambda self: None\n"
+                + create
+                + "t = threading.Thread(target=p.stdout.read)\nt.start()\np.wait()\n",
+                1,
+                True,
+            ),
+            (
+                "mutated_executor_class_submit",
+                "import subprocess, sys, concurrent.futures\n"
+                "concurrent.futures.ThreadPoolExecutor.submit = lambda self, fn: None\n"
+                + create
+                + "pool = concurrent.futures.ThreadPoolExecutor()\npool.submit(p.stdout.read)\np.wait()\n",
+                1,
+                True,
+            ),
+            (
+                "unreachable_alias_overwrite",
+                prelude
+                + create
+                + "q = p\nif False:\n    q = object()\nout, _ = q.communicate()\np.wait()\n"
+                + "assert p.returncode == 0 and len(out) == 200000\n",
+                0,
+                False,
+            ),
+            (
+                "finite_local_timeout",
+                prelude
+                + create
+                + "timeout = 0.01\ntry:\n    p.wait(timeout=timeout)\nexcept subprocess.TimeoutExpired:\n    out, _ = p.communicate()\nelse:\n    out, _ = p.communicate()\n"
+                + "assert p.returncode == 0 and len(out) == 200000\n",
                 0,
                 False,
             ),

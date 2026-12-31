@@ -103,23 +103,30 @@ def _assign_pairs(stmt: ast.Assign | ast.AnnAssign) -> list[tuple[ast.expr, ast.
     return pairs
 
 
-def _is_proven_finite_timeout(call: ast.Call) -> bool:
-    """Return True only when `wait(...)` passes a proven finite non-negative numeric timeout."""
-    if any(kw.arg is None for kw in call.keywords):
-        return False
-    if len(call.args) > 1:
-        return False
-    kw_timeouts = [kw.value for kw in call.keywords if kw.arg == 'timeout']
-    if len(kw_timeouts) > 1 or (call.args and kw_timeouts):
-        return False
-    expr = call.args[0] if call.args else (kw_timeouts[0] if kw_timeouts else None)
-    if expr is None:
-        return False
-    try:
-        value = ast.literal_eval(expr)
-    except (ValueError, TypeError):
-        return False
-    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+def _is_nonfinite_timeout_expr(expr: ast.expr) -> bool:
+    """Return True for recognizable non-finite float/math timeout expressions."""
+    if (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == 'float'
+        and len(expr.args) == 1
+        and not expr.keywords
+        and isinstance(expr.args[0], ast.Constant)
+        and isinstance(expr.args[0].value, str)
+    ):
+        try:
+            value = float(expr.args[0].value)
+        except ValueError:
+            return False
+        return not math.isfinite(value) or value < 0
+    if (
+        isinstance(expr, ast.Attribute)
+        and expr.attr in ('inf', 'nan')
+        and isinstance(expr.value, ast.Name)
+        and expr.value.id == 'math'
+    ):
+        return True
+    return False
 
 
 def _concurrent_import_chains(stmt: ast.AST, kind: str) -> list[tuple[str, ...]]:
@@ -790,6 +797,116 @@ class _SubprocessProof:
             return False
         return type(value) is int and value < 0
 
+    def _is_statically_unreachable(self, node: ast.AST, scope: ast.AST) -> bool:
+        """Return True when `node` lies strictly inside a provably dead constant branch."""
+        child = node
+        parent = self.parents.get(child)
+        while parent is not None and parent is not scope:
+            if isinstance(parent, ast.If) and isinstance(parent.test, ast.Constant):
+                taken = 'body' if bool(parent.test.value) else 'orelse'
+                node_branch = 'body' if child in parent.body else 'orelse' if child in parent.orelse else 'test'
+                if node_branch != 'test' and node_branch != taken:
+                    return True
+            elif isinstance(parent, ast.While) and isinstance(parent.test, ast.Constant) and not bool(parent.test.value):
+                if child in parent.body:
+                    return True
+            child, parent = parent, self.parents.get(parent)
+        return False
+
+    def _classify_timeout_expr(
+        self,
+        expr: ast.expr,
+        scope: ast.AST,
+        before_node: ast.AST,
+        visited: frozenset[str] = frozenset(),
+    ) -> str:
+        """Classify a timeout expression as 'finite', 'unbounded', or 'unresolved'."""
+        try:
+            value = ast.literal_eval(expr)
+        except (ValueError, TypeError):
+            pass
+        else:
+            if value is None or type(value) is bool:
+                return 'unbounded'
+            if type(value) in (int, float):
+                return 'finite' if math.isfinite(value) and value >= 0 else 'unbounded'
+            return 'unbounded'
+
+        if _is_nonfinite_timeout_expr(expr):
+            return 'unbounded'
+
+        if not isinstance(expr, ast.Name):
+            return 'unresolved'
+
+        name = expr.id
+        if name in visited:
+            return 'unresolved'
+
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            params = {a.arg for a in ast.walk(scope.args) if isinstance(a, ast.arg)}
+            if name in params:
+                return 'unresolved'
+
+        before_pos = _stmt_start_pos(before_node)
+        state = 'missing'
+        bound_expr: ast.expr | None = None
+        bound_stmt: ast.AST | None = None
+        stmts = [
+            n for n in _scope_nodes(scope)
+            if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete))
+        ]
+        stmts.sort(key=_stmt_start_pos)
+        for st in stmts:
+            if _stmt_start_pos(st) >= before_pos:
+                continue
+            if self._is_statically_unreachable(st, scope):
+                continue
+            if isinstance(st, ast.Delete):
+                if any(isinstance(t, ast.Name) and t.id == name for t in st.targets):
+                    state, bound_expr, bound_stmt = 'unresolved', None, None
+                continue
+            if isinstance(st, ast.AugAssign):
+                if isinstance(st.target, ast.Name) and st.target.id == name:
+                    state, bound_expr, bound_stmt = 'unresolved', None, None
+                continue
+            for target, rhs in _assign_pairs(st):
+                if isinstance(target, ast.Name) and target.id == name:
+                    if self._guaranteed_before(st, scope, before_node) and rhs is not None:
+                        state, bound_expr, bound_stmt = 'bound', rhs, st
+                    else:
+                        state, bound_expr, bound_stmt = 'unresolved', None, None
+
+        if state == 'bound' and bound_expr is not None and bound_stmt is not None:
+            return self._classify_timeout_expr(bound_expr, scope, bound_stmt, visited | {name})
+        if state == 'unresolved':
+            return 'unresolved'
+
+        # Fall back to module-level constant if not locally bound or mutated via global.
+        if scope is not self.tree:
+            local_bound = any(_is_non_import_binding(n, name) for n in _scope_nodes(scope))
+            global_mut = any(
+                isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and any(isinstance(n, ast.Global) and name in n.names for n in _scope_nodes(fn))
+                for fn in self.nodes
+            )
+            if not local_bound and not global_mut:
+                return self._classify_timeout_expr(expr, self.tree, before_node, visited)
+        return 'unresolved'
+
+    def _classify_wait_timeout(self, wait_call: ast.Call, owner_scope: ast.AST) -> str:
+        """Return 'finite', 'unbounded', or 'unresolved' for `wait(...)`'s timeout argument."""
+        if any(kw.arg is None for kw in wait_call.keywords):
+            return 'unresolved'
+        if len(wait_call.args) > 1:
+            return 'unresolved'
+        kw_timeouts = [kw.value for kw in wait_call.keywords if kw.arg == 'timeout']
+        if len(kw_timeouts) > 1 or (wait_call.args and kw_timeouts):
+            return 'unresolved'
+        expr = wait_call.args[0] if wait_call.args else (kw_timeouts[0] if kw_timeouts else None)
+        if expr is None:
+            return 'unbounded'
+        return self._classify_timeout_expr(expr, owner_scope, wait_call)
+
     def _is_stdlib_concurrent_call(self, call: ast.Call, kind: str, owner_scope: ast.AST) -> bool:
         """Return True only when `call` resolves to unmodified stdlib Thread/ThreadPoolExecutor."""
         chain = _extract_attr_chain(call.func)
@@ -866,6 +983,12 @@ class _SubprocessProof:
                 if any(isinstance(n, ast.Global) and root in n.names for n in _scope_nodes(node)):
                     checked_scopes.append(node)
 
+        related_chains: set[tuple[str, ...]] = {chain}
+        for scope in checked_scopes:
+            for node in _scope_nodes(scope):
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    related_chains.update(_concurrent_import_chains(node, kind))
+
         for scope in checked_scopes:
             for node in _scope_nodes(scope):
                 _check_deadline(self.deadline)
@@ -880,9 +1003,11 @@ class _SubprocessProof:
                         return False
                 if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)):
                     attr_chain = _extract_attr_chain(node)
-                    if attr_chain is not None and len(attr_chain) >= 2 and len(attr_chain) <= len(chain):
-                        if attr_chain == chain[:len(attr_chain)]:
-                            return False
+                    if attr_chain is not None and len(attr_chain) >= 2:
+                        for target_chain in related_chains:
+                            prefix_len = min(len(attr_chain), len(target_chain))
+                            if attr_chain[:prefix_len] == target_chain[:prefix_len]:
+                                return False
                 if (
                     isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Name)
@@ -890,8 +1015,11 @@ class _SubprocessProof:
                     and node.args
                 ):
                     arg_chain = _extract_attr_chain(node.args[0])
-                    if arg_chain is not None and arg_chain == chain[:len(arg_chain)]:
-                        return False
+                    if arg_chain is not None:
+                        for target_chain in related_chains:
+                            prefix_len = min(len(arg_chain), len(target_chain))
+                            if arg_chain[:prefix_len] == target_chain[:prefix_len]:
+                                return False
                 if isinstance(node, ast.Name) and node.id == root and isinstance(node.ctx, (ast.Store, ast.Del)):
                     parent = self.parents.get(node)
                     if not isinstance(parent, (ast.Import, ast.ImportFrom)):
@@ -941,6 +1069,8 @@ class _SubprocessProof:
             if after_pos is not None and npos < after_pos:
                 continue
             if npos >= wait_pos:
+                continue
+            if self._is_statically_unreachable(node, owner_scope):
                 continue
             guaranteed = self._guaranteed_before(node, owner_scope, wait_call)
             if isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -1016,8 +1146,10 @@ class _SubprocessProof:
             return True
 
         # Enclosing `try ... except TimeoutExpired/Exception: proc.communicate()`
-        # only establishes protection when wait() passes a proven finite timeout.
-        if _is_proven_finite_timeout(wait_call):
+        # protects only with a proven finite timeout; unresolved timeouts produce
+        # explicit incomplete status rather than false outage or false safety.
+        timeout_state = self._classify_wait_timeout(wait_call, owner_scope)
+        if timeout_state in ('finite', 'unresolved'):
             cur = self.parents.get(wait_call)
             while cur is not None and cur is not owner_scope:
                 if isinstance(cur, ast.Try):
@@ -1042,6 +1174,8 @@ class _SubprocessProof:
                         handler_nodes = sorted(_scope_nodes(handler), key=_stmt_start_pos)
                         for sub in handler_nodes:
                             _check_deadline(self.deadline)
+                            if self._is_statically_unreachable(sub, handler):
+                                continue
                             if isinstance(sub, (ast.Assign, ast.AnnAssign)):
                                 prev_h = set(handler_refs)
                                 h_guar = self._guaranteed_before(sub, handler, None)
@@ -1069,6 +1203,8 @@ class _SubprocessProof:
                                 and _proc_ref(sub.func.value) in handler_refs
                                 and self._guaranteed_before(sub, handler, None)
                             ):
+                                if timeout_state == 'unresolved':
+                                    raise ValueError('subprocess wait() timeout cannot be proven finite')
                                 return True
                 cur = self.parents.get(cur)
 
@@ -1214,6 +1350,8 @@ class _SubprocessProof:
         for st in stmts:
             pos = _stmt_start_pos(st)
             if not (after_pos <= pos < before_pos):
+                continue
+            if self._is_statically_unreachable(st, scope):
                 continue
             guaranteed = self._guaranteed_before(st, scope, wait_call)
             if isinstance(st, ast.Delete):
