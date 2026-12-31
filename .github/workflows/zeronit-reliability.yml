@@ -41,3 +41,6 @@ jobs:
             python -m unittest discover -s tests -p "test_$suite.py" -v
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      - name: Verify Python exception disjunction controls
+        shell: pwsh
+        run: python -B -m unittest tests.test_exception_disjunction_impl tests.test_exception_disjunction_neon -v

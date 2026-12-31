@@ -183,9 +183,10 @@ class TestGeminiBridge(unittest.TestCase):
     def test_contract_directories_are_synchronized(self):
         if gb.GLOBAL_CONTRACTS_DIR.exists():
             for rel in ('README.md', 'hydrogen/bug_finder_contract.md', 'gpt/bug_finder_contract.md', 'gemini/verifier_contract.md'):
+                # The loader consumes text; platform newline conversion is not contract drift.
                 self.assertEqual(
-                    (gb.CONTRACTS_DIR / rel).read_bytes(),
-                    (gb.GLOBAL_CONTRACTS_DIR / rel).read_bytes(),
+                    (gb.CONTRACTS_DIR / rel).read_text(encoding='utf-8'),
+                    (gb.GLOBAL_CONTRACTS_DIR / rel).read_text(encoding='utf-8'),
                 )
 
     def test_invoke_gemini_verifier_validates_audits_and_trigger_consistency(self):
