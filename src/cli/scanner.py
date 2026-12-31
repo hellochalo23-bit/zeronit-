@@ -571,13 +571,15 @@ class ZeroNitScanner:
         read_chain_candidates=set()
         spawn_candidates=set()
         timing_candidates=set()
+        subprocess_pipe_candidates=set()
         for name in str_paths:
             problem=('Scan analysis timeout exhausted' if time.perf_counter()>=self._analysis_deadline
                      else source_problem(Path(name),class_b_candidates=class_b_candidates,
                                          stream_candidates=stream_candidates,
                                          listener_candidates=listener_candidates,async_candidates=async_candidates,
                                          read_chain_candidates=read_chain_candidates,spawn_candidates=spawn_candidates,
-                                         timing_candidates=timing_candidates))
+                                         timing_candidates=timing_candidates,
+                                         subprocess_pipe_candidates=subprocess_pipe_candidates))
             if problem:
                 warning=f'Source skipped {name}: {problem}'
                 LOGGER.warning('%s',warning)
@@ -650,8 +652,8 @@ class ZeroNitScanner:
                     skipped_files=all_skipped + skipped
                 )
             for match in raw_matches:
-                # LOGIC-6 native matches are candidates, never verified findings.
-                if match['ruleId'] == 'logic-6-unowned-child-spawn-typescript':
+                # LOGIC-6 and CA-6 native matches are candidates, never verified findings.
+                if match['ruleId'] in ('logic-6-unowned-child-spawn-typescript', 'ca-6-subprocess-pipe-deadlock-python'):
                     continue
                 if '_spool_offset' in match:
                     all_raw_matches.append(match)
@@ -718,6 +720,7 @@ class ZeroNitScanner:
         ownership_work += [(name, 'read-chain') for name in analyzed_files.intersection(read_chain_candidates)]
         ownership_work += [(name, 'child-spawn') for name in analyzed_files.intersection(spawn_candidates)]
         ownership_work += [(name, 'timing-safe-equal') for name in analyzed_files.intersection(timing_candidates)]
+        ownership_work += [(name, 'subprocess-pipe') for name in analyzed_files.intersection(subprocess_pipe_candidates)]
         ownership_work += [(name, 'listener') for name in analyzed_files.intersection(listener_candidates)]
         for filename, family in sorted(ownership_work):
             path = Path(filename)
@@ -763,6 +766,12 @@ class ZeroNitScanner:
                     if repair or raw.startswith(b'\xef\xbb\xbf'):
                         for match in promoted:
                             _restore_source_match(match, raw)
+                    all_raw_matches.extend(promoted)
+                    continue
+                elif family == 'subprocess-pipe':
+                    from .subprocess_pipe_deadlock import analyze_file as analyze_subprocess
+                    document = self.catalog['ca-6-subprocess-pipe-deadlock-python']
+                    promoted = analyze_subprocess(path, document, self._native_timeout())
                     all_raw_matches.extend(promoted)
                     continue
                 else:
@@ -910,6 +919,9 @@ class ZeroNitScanner:
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             elif stage == 'node-timing-safe-equal-length':
                 from .timing_safe_equal_length import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'python-subprocess-pipe-deadlock':
+                from .subprocess_pipe_deadlock import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)

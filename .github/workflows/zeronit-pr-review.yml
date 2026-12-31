@@ -38,6 +38,9 @@ jobs:
       - name: Verify Python exception disjunction controls
         run: python -B -m unittest tests.test_exception_disjunction_impl tests.test_exception_disjunction_neon -v
 
+      - name: Verify Python subprocess pipe-deadlock controls
+        run: python -B -m unittest tests.test_subprocess_pipe_deadlock_impl tests.test_subprocess_pipe_deadlock_neon -v
+
       - name: Resolve ZeroNit Engine
         run: |
           if [ -f "zeronit.py" ]; then
