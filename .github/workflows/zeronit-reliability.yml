@@ -51,3 +51,6 @@ jobs:
       - name: Verify Python subprocess pipe-deadlock controls
         shell: pwsh
         run: python -B -m unittest tests.test_subprocess_pipe_deadlock_impl tests.test_subprocess_pipe_deadlock_neon tests.test_subprocess_pipe_deadlock_pr9_repair tests.test_subprocess_pipe_deadlock_timeout_proof -v
+
+      - name: Run Python re Positional-Flags Tests
+        run: python -B -m unittest tests.test_re_positional_flags_impl tests.test_re_positional_flags_independent tests.test_re_positional_flags_closure -v

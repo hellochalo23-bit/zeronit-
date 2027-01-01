@@ -8,3 +8,7 @@ tests/fixtures/exception_disjunction/PROVENANCE.json text eol=lf
 tests/fixtures/subprocess_pipe_deadlock/*.txt -text
 tests/fixtures/subprocess_pipe_deadlock/manifest.json text eol=lf
 tests/fixtures/subprocess_pipe_deadlock/README.md text eol=lf
+# Preserve frozen CRLF source bytes while checking ordinary whitespace defects.
+tests/fixtures/re_positional_flags/*.txt -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+tests/fixtures/re_positional_flags/manifest.json text eol=lf
+tests/fixtures/re_positional_flags/README.md text eol=lf
