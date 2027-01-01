@@ -862,6 +862,17 @@ class ZeroNitScanner:
             before_containment = len(visible_matches)
             visible_matches, containment_errors = filter_containment(visible_matches, self._native_timeout())
             containment_dropped = before_containment - len(visible_matches)
+        yaml_loader_errors = []
+        yaml_loader_dropped = 0
+        if any(m.get('ruleId') == 'learned-unsafe-deserialization-python' for m in visible_matches):
+            from .yaml_loader_safety import filter_candidates as filter_yaml_loaders
+            for index, item in enumerate(visible_matches):
+                if item.get('ruleId') == 'learned-unsafe-deserialization-python' and '_spool_offset' in item:
+                    match_spool.seek(item['_spool_offset'])
+                    visible_matches[index] = json.loads(match_spool.readline())
+            before_yaml = len(visible_matches)
+            visible_matches, yaml_loader_errors = filter_yaml_loaders(visible_matches, self._native_timeout())
+            yaml_loader_dropped = before_yaml - len(visible_matches)
         if any(m.get('ruleId', '').startswith('frame-3-') for m in visible_matches):
             from .frame_imports import FrameProbeError, filter_client_only
             try:
@@ -947,6 +958,8 @@ class ZeroNitScanner:
             errors.append('Python mapping verification incomplete: ' + '; '.join(mapping_errors))
         if containment_errors:
             errors.append('Python path-containment verification incomplete: ' + '; '.join(containment_errors))
+        if yaml_loader_errors:
+            errors.append('Python YAML loader verification incomplete: ' + '; '.join(yaml_loader_errors))
         if class_b_errors:
             errors.append("Class B exception verification incomplete: " + "; ".join(class_b_errors))
         if ownership_errors:
@@ -959,7 +972,7 @@ class ZeroNitScanner:
             targets=original_targets,
             elapsed_ms=elapsed,
             scope_excluded_files=excluded,
-            rule_suppressed_findings=max(0, len(deduped_raw_matches) - total - containment_dropped - disjunction_dropped),
+            rule_suppressed_findings=max(0, len(deduped_raw_matches) - total - containment_dropped - disjunction_dropped - yaml_loader_dropped),
             error_message="; ".join(errors) or None,
             skipped_files=all_skipped
         )
