@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/pallets/click",
+  "pr_url": "https://github.com/pallets/click/pull/2581",
+  "license": "BSD-3-Clause",
+  "parent_commit": "bb6a8727aa4aab62e5a388b15c4443fedf422622",
+  "repair_commit": "22b9b1ce7945518fa7838321d991f5e766bceb32",
+  "source_path": "src/click/shell_completion.py",
+  "files": {
+    "shell_completion_parent.txt": {
+      "bytes": 18989,
+      "sha256": "bfe1b96b2fae1945f9748370d2e3d05bfa447e905c1d9ae43025a337509ba798"
+    },
+    "shell_completion_repair.txt": {
+      "bytes": 18995,
+      "sha256": "662633a3a17d8687e178ef625f16094028cf630e9cff8391646da154b32a5b70"
+    },
+    "LICENSE-click.txt": {
+      "bytes": 1503,
+      "sha256": "757302fe7c41e7026fa46d3315ea8604ed5295fc95c2256d9b38adac43f6fbe5"
+    }
+  }
+}

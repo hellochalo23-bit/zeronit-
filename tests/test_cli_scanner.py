@@ -36,7 +36,7 @@ class TestZeroNitCLIScanner(unittest.TestCase):
 
     def test_catalog_loaded_all_59_certified_rules(self):
         """All four language catalogs must be available without archived rules."""
-        self.assertEqual(len(load_catalog(include_learned=False)), 60)
+        self.assertEqual(len(load_catalog(include_learned=False)), 61)
         self.assertTrue(load_catalog(include_learned=False).keys() <= self.catalog.keys())
         self.assertEqual(sum(r.startswith('frame-') for r in self.catalog), 14)
         self.assertTrue({'leak-2-unclosed-stream-descriptor-typescript', 'leak-2-unclosed-stream-descriptor-python', 'leak-3-event-listener-leak-typescript', 'leak-3-event-listener-leak-python', 'leak-4-stream-backpressure-typescript', 'leak-4-stream-backpressure-python', 'leak-5-unbounded-cache-typescript', 'leak-5-unbounded-cache-python'} <= self.catalog.keys())

@@ -1,0 +1,63 @@
+id: logic-7-re-positional-flags-python
+language: python
+category: DATA_CORRUPTION
+severity: HIGH
+markerToken: re
+markerTokens: [re, sub, subn, split]
+matcher:
+  rule:
+    any:
+      - pattern: re.sub($PAT, $REPL, $STR, re.$FLAG)
+      - pattern: re.subn($PAT, $REPL, $STR, re.$FLAG)
+      - pattern: re.split($PAT, $STR, re.$FLAG)
+founderImpact: Passing a regex flag in the positional count or maxsplit slot silently ignores the flag and truncates replacements or splits, corrupting output strings and identifiers.
+causalWhy: >-
+  In Python's stdlib re module, the 4th positional parameter of re.sub/re.subn is
+  count (not flags) and the 3rd positional parameter of re.split is maxsplit
+  (not flags). Passing a re.RegexFlag (such as re.ASCII, re.IGNORECASE, or
+  re.MULTILINE) positionally in that slot passes its integer bitmask as the
+  maximum replacement/split count while running with flags=0.
+  The native matcher is a candidate query; the application scanner removes its raw
+  results and requires the independent Python AST/symtable proof before reporting.
+prescribedFix:
+  before: |
+    import re
+    result = re.sub(r"\W*", "", "café-app".replace("-", "_"), re.ASCII)
+    raise SystemExit(1 if result != "caf_app" else 0)
+  after: |
+    import re
+    result = re.sub(r"\W*", "", "café-app".replace("-", "_"), flags=re.ASCII)
+    raise SystemExit(1 if result != "caf_app" else 0)
+guardrails:
+  scope: >-
+    Python stdlib re.sub/re.subn (4th positional argument: count) and re.split
+    (3rd positional argument: maxsplit) when a proven stdlib re flag expression
+    (direct attribute, imported flag/alias, RegexFlag member, bitwise flag
+    expression, immutable flag alias, or zero-initialized bitwise-OR flag
+    accumulator) is passed positionally. Raw native matches are dropped by the
+    scanner and replaced by the independent AST/symtable proof stage. Keyword
+    flags=, correct 5th/4th positional flags, plain integer/variable counts,
+    compiled pattern methods, shadowed bindings, and non-re receivers stay quiet.
+    Dynamic environment mutations, wildcard imports affecting candidate names,
+    visible re module attribute mutations, ambiguous conditional rebindings,
+    star-unpacked calls with visible re flags, and operational/budget failures
+    report incomplete while retaining independent findings.
+  prohibitedModifications:
+    - Do not change the regex pattern, replacement behavior, or unrelated count/maxsplit limits.
+    - Pass flags by keyword (flags=...) rather than shifting positional arguments unless an explicit count/maxsplit is required.
+  verificationDirective: >-
+    Run the affected function with an input that distinguishes flag behavior
+    (e.g., non-ASCII characters for re.ASCII or mixed case for re.IGNORECASE)
+    and an input exceeding the flag's numeric bitmask count.
+test_broken: |
+  import re
+  result = re.sub(r"\W*", "", "café-app".replace("-", "_"), re.ASCII)
+  raise SystemExit(1 if result != "caf_app" else 0)
+test_clean: |
+  import re
+  result = re.sub(r"\W*", "", "café-app".replace("-", "_"), flags=re.ASCII)
+  raise SystemExit(1 if result != "caf_app" else 0)
+runtimeWitness:
+  broken: exit-1
+  clean: exit-0
+  timeoutSeconds: 5

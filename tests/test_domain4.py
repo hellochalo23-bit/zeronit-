@@ -34,10 +34,10 @@ class Domain4(unittest.TestCase):
                 actual=subprocess.check_output([*prefix,'config','--get',key],cwd=root,env=env,text=True).strip()
                 self.assertEqual(actual,value)
 
-    def test_six_families_schema_and_live_admission(self):
+    def test_seven_families_schema_and_live_admission(self):
         from src.cli.compiler import load_catalog
-        docs=documents();self.assertEqual(len(docs),14)
-        self.assertEqual({d['id'].split('-')[1] for d in docs},{'1','2','3','4','5','6'})
+        docs=documents();self.assertEqual(len(docs),15)
+        self.assertEqual({d['id'].split('-')[1] for d in docs},{'1','2','3','4','5','6','7'})
         schema=json.loads((ROOT/'schemas/rule.schema.json').read_text())
         for d in docs:
             with self.subTest(rule=d['id']):

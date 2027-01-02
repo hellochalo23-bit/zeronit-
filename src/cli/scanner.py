@@ -28,7 +28,7 @@ from .compiler import compile_rules, language_bundle
 from .exception_syntax import dependency_path
 from .scan_scope import (WALK_EXCLUDES, filter_rule_ignores, select_targets,
                          repository_root, load_rule_ignores, bounded_git_command, read_git_output, read_inventory)
-from .source_guards import source_problem, syntax_problems, syntax_queries, consume_syntax, LANGUAGES
+from .source_guards import source_problem, syntax_problems, syntax_queries, consume_syntax, LANGUAGES, MAX_SOURCE_BYTES
 from .resource_budget import run_native, native_directory
 from .filesystem_boundary import normal_path, checked_target, check_entry, check_git_tree
 from .diagnostic_packet import Colors, format_diagnostic_packet, format_terminal_alert
@@ -572,6 +572,7 @@ class ZeroNitScanner:
         spawn_candidates=set()
         timing_candidates=set()
         subprocess_pipe_candidates=set()
+        re_positional_flags_candidates=set()
         for name in str_paths:
             problem=('Scan analysis timeout exhausted' if time.perf_counter()>=self._analysis_deadline
                      else source_problem(Path(name),class_b_candidates=class_b_candidates,
@@ -579,7 +580,8 @@ class ZeroNitScanner:
                                          listener_candidates=listener_candidates,async_candidates=async_candidates,
                                          read_chain_candidates=read_chain_candidates,spawn_candidates=spawn_candidates,
                                          timing_candidates=timing_candidates,
-                                         subprocess_pipe_candidates=subprocess_pipe_candidates))
+                                         subprocess_pipe_candidates=subprocess_pipe_candidates,
+                                         re_positional_flags_candidates=re_positional_flags_candidates))
             if problem:
                 warning=f'Source skipped {name}: {problem}'
                 LOGGER.warning('%s',warning)
@@ -652,8 +654,8 @@ class ZeroNitScanner:
                     skipped_files=all_skipped + skipped
                 )
             for match in raw_matches:
-                # LOGIC-6 and CA-6 native matches are candidates, never verified findings.
-                if match['ruleId'] in ('logic-6-unowned-child-spawn-typescript', 'ca-6-subprocess-pipe-deadlock-python'):
+                # LOGIC-6, CA-6, and LOGIC-7 native matches are candidates, never verified findings.
+                if match['ruleId'] in ('logic-6-unowned-child-spawn-typescript', 'ca-6-subprocess-pipe-deadlock-python', 'logic-7-re-positional-flags-python'):
                     continue
                 if '_spool_offset' in match:
                     all_raw_matches.append(match)
@@ -713,6 +715,23 @@ class ZeroNitScanner:
                 class_b_errors.append(warning)
 
         ownership_errors = {}
+        invalidated_sources = set()
+
+        def invalidate_source(filename):
+            invalidated_sources.add(filename)
+            file_key = filename.replace('\\', '/').casefold()
+            all_raw_matches[:] = [m for m in all_raw_matches
+                if str(m.get('file', '')).replace('\\', '/').casefold() != file_key]
+
+        def proof_source_digest(path):
+            with checked_target(path).open('rb') as handle:
+                raw = handle.read(MAX_SOURCE_BYTES + 1)
+            if len(raw) > MAX_SOURCE_BYTES:
+                raise ValueError('Source byte budget exceeded during multi-rule verification')
+            return sha256(raw).digest()
+
+        source_name = None
+        source_digest = None
         ownership_work = [(name, 'stream') for name in analyzed_files.intersection(stream_candidates)]
         ownership_work += [(name, 'provider') for name in analyzed_files.intersection(stream_candidates)]
         ownership_work += [(name, 'provider-input') for name in analyzed_files.intersection(stream_candidates)]
@@ -721,12 +740,19 @@ class ZeroNitScanner:
         ownership_work += [(name, 'child-spawn') for name in analyzed_files.intersection(spawn_candidates)]
         ownership_work += [(name, 'timing-safe-equal') for name in analyzed_files.intersection(timing_candidates)]
         ownership_work += [(name, 'subprocess-pipe') for name in analyzed_files.intersection(subprocess_pipe_candidates)]
+        ownership_work += [(name, 're-positional-flags') for name in analyzed_files.intersection(re_positional_flags_candidates)]
         ownership_work += [(name, 'listener') for name in analyzed_files.intersection(listener_candidates)]
         for filename, family in sorted(ownership_work):
+            if filename in invalidated_sources:
+                continue
             path = Path(filename)
             try:
                 if time.perf_counter() >= self._analysis_deadline:
                     raise TimeoutError('Scan analysis timeout exhausted before ownership verification')
+                if filename in re_positional_flags_candidates and source_name != filename:
+                    source_name = filename
+                    source_digest = None
+                    source_digest = proof_source_digest(path)
                 if family == 'stream':
                     from .stream_ownership import analyze_file as analyze_ownership
                     document = self.catalog['leak-2-unclosed-stream-descriptor-typescript']
@@ -778,6 +804,20 @@ class ZeroNitScanner:
                         raise
                     all_raw_matches.extend(promoted)
                     continue
+                elif family == 're-positional-flags':
+                    from .re_positional_flags import analyze_file as analyze_re_flags, IncompleteRePositionalFlagsAnalysis
+                    document = self.catalog['logic-7-re-positional-flags-python']
+                    try:
+                        promoted = analyze_re_flags(path, document, self._native_timeout())
+                    except IncompleteRePositionalFlagsAnalysis as incomplete:
+                        if incomplete.source_changed:
+                            # Proofs for a changed file cannot be mixed across source
+                            # snapshots, even when produced by a different rule family.
+                            invalidate_source(filename)
+                        all_raw_matches.extend(incomplete.findings)
+                        raise
+                    all_raw_matches.extend(promoted)
+                    continue
                 else:
                     from .listener_ownership import analyze_file as analyze_ownership
                     document = self.catalog['leak-3-event-listener-leak-typescript']
@@ -798,6 +838,19 @@ class ZeroNitScanner:
                 LOGGER.warning('%s', warning)
                 all_skipped.append(warning)
                 ownership_errors.setdefault(family.title(), []).append(warning)
+            finally:
+                if source_name == filename:
+                    try:
+                        unchanged = source_digest is not None and proof_source_digest(path) == source_digest
+                    except Exception:
+                        unchanged = False
+                    if not unchanged:
+                        if filename not in invalidated_sources:
+                            warning = f'Source changed or became unavailable during multi-rule verification: {path}'
+                            LOGGER.warning('%s', warning)
+                            all_skipped.append(warning)
+                            ownership_errors.setdefault('Source', []).append(warning)
+                        invalidate_source(filename)
 
         # Canonical preorder preserves the native outer expression when nested
         # matches share a start, independent of parallel file arrival order.
@@ -812,7 +865,7 @@ class ZeroNitScanner:
             file_key = str(match.get("file", "")).replace("\\", "/").lower()
             range_info = match.get("range", {})
             rule_id = match.get("ruleId", "")
-            if rule_id == 'learned-path-traversal-python' or rule_id.startswith('learned-timing-unsafe-secret-'):
+            if rule_id in ('learned-path-traversal-python', 'logic-7-re-positional-flags-python') or rule_id.startswith('learned-timing-unsafe-secret-'):
                 span = (
                     file_key,
                     range_info.get("start", {}).get("line", 0),
@@ -937,6 +990,9 @@ class ZeroNitScanner:
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             elif stage == 'python-subprocess-pipe-deadlock':
                 from .subprocess_pipe_deadlock import diagnostic_rule
+                rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
+            elif stage == 'python-re-positional-flags':
+                from .re_positional_flags import diagnostic_rule
                 rule_doc = diagnostic_rule(rule_doc, match_item['verification'])
             packet = format_diagnostic_packet(match_item, rule_doc)
             alert = format_terminal_alert(match_item, rule_doc, index=idx, total=total)

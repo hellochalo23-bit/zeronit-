@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 import subprocess
 import tempfile
+import unicodedata
 from .resource_budget import run_native, native_directory
 from .ownership_limits import MAX_SOURCE as MAX_OWNERSHIP_SOURCE
 
@@ -81,7 +82,7 @@ def _delimiter_problem(raw,spans):
         cursor=end
     return 'unclosed source delimiters; analysis incomplete' if stack else None
 
-def source_problem(path, *, class_b_candidates=None, stream_candidates=None, listener_candidates=None, async_candidates=None, read_chain_candidates=None, spawn_candidates=None, timing_candidates=None, subprocess_pipe_candidates=None):
+def source_problem(path, *, class_b_candidates=None, stream_candidates=None, listener_candidates=None, async_candidates=None, read_chain_candidates=None, spawn_candidates=None, timing_candidates=None, subprocess_pipe_candidates=None, re_positional_flags_candidates=None):
     try:
         if path.suffix.lower() not in LANGUAGES:
             return 'unsupported explicit source extension'
@@ -120,6 +121,10 @@ def source_problem(path, *, class_b_candidates=None, stream_candidates=None, lis
         timing_candidates.add(str(path))
     if subprocess_pipe_candidates is not None and path.suffix=='.py' and len(raw)<=MAX_OWNERSHIP_SOURCE and b'Popen' in raw and b'.wait' in raw:
         subprocess_pipe_candidates.add(str(path))
+    if re_positional_flags_candidates is not None and path.suffix=='.py':
+        check_text = source if raw.isascii() else unicodedata.normalize('NFKC', source)
+        if 're' in check_text and ('sub' in check_text or 'split' in check_text):
+            re_positional_flags_candidates.add(str(path))
     return None
 
 def syntax_queries(language, _normalized=False):
